@@ -35,6 +35,8 @@ def main() -> None:
         assert result.returncode == 0, (command, result.stderr)
         assert "Usage" in result.stdout, command
         if not command:
+            rows = result.stdout.split("Commands:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+            commands = {line.split(maxsplit=1)[0] for line in rows}
             for name in (
                 "auth",
                 "api-key",
@@ -46,7 +48,7 @@ def main() -> None:
                 "run",
                 "template",
             ):
-                assert name in result.stdout, name
+                assert name in commands, name
     print(f"Verified {len(COMMANDS)} executable help commands.")
 
 

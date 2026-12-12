@@ -32,8 +32,6 @@ def _walk(
             yield from _walk(child, (*path, name))
 
 
-_ROOT = get_command(app)
-_TREE = dict(_walk(_ROOT))
 _ENVIRONMENT_NAMES = ("DICEHUB_API_KEY", "DICEHUB_SESSION_COOKIE", "DICEHUB_URL")
 
 
@@ -83,10 +81,12 @@ def _assert_environment(page: str) -> None:
 
 
 def test_command_tree() -> None:
+    # Check registration itself under the client and environment guards.
+    tree = dict(_walk(get_command(app)))
     assert app.pretty_exceptions_enable is False
-    assert set(EXAMPLES) == {path for path, cmd in _TREE.items() if not isinstance(cmd, TyperGroup)}
+    assert set(EXAMPLES) == {path for path, cmd in tree.items() if not isinstance(cmd, TyperGroup)}
     forbidden = {"--api-key", "--session-cookie", "--url"}
-    for path, command in _TREE.items():
+    for path, command in tree.items():
         for param in command.params:
             if isinstance(param, TyperOption):
                 assert forbidden.isdisjoint((*param.opts, *param.secondary_opts)), path
@@ -100,10 +100,9 @@ def test_command_tree() -> None:
                 assert name == "list" and child is command.commands["list"] and tail == ["42"], path
 
 
-def _parse_example(line: str) -> dict[str, object]:
+def _parse_example(command: Command, line: str) -> dict[str, object]:
     words = shlex.split(line)
     assert words.pop(0) == "dicehub"
-    command = _ROOT
     parent = None
     name = "dicehub"
     with ExitStack() as stack:
@@ -120,14 +119,15 @@ def _parse_example(line: str) -> dict[str, object]:
 
 
 def test_registered_examples_are_safe_and_parseable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registered_cli: Command
 ) -> None:
     # Parse against the registered tree once. The avatar example requires an existing path.
     (tmp_path / "avatar.png").touch()
     monkeypatch.chdir(tmp_path)
     credential = re.compile(r"key|cookie|token|password|secret|\bsk-|\beyJ", re.IGNORECASE)
+    tree = dict(_walk(registered_cli))
     for path, rows in EXAMPLES.items():
-        command = _TREE[path]
+        command = tree[path]
         assert command.epilog and command.epilog.count("Examples:") == 1, path
         assert command.epilog.count("Environment:") == 1, path
         assert (
@@ -142,16 +142,16 @@ def test_registered_examples_are_safe_and_parseable(
                 if value != "--secret-fd":
                     assert not credential.search(value), line
             assert set(re.findall(r"https?://\S+", line)) <= {"https://dicehub.com"}, line
-            _parse_example(line)
+            _parse_example(registered_cli, line)
 
 
 @pytest.mark.parametrize("path", [(), ("project",), ("config", "content"), ("project", "get")])
-def test_help_command_matches_flag(path: tuple[str, ...]) -> None:
+def test_help_command_matches_flag(path: tuple[str, ...], registered_cli: Command) -> None:
     page = _help(path)
     result = runner.invoke(app, ["help", *path], prog_name="dicehub")
     assert result.exit_code == 0 and result.stderr == ""
     assert result.stdout == page
-    command = _TREE[path]
+    command = dict(_walk(registered_cli))[path]
     if isinstance(command, TyperGroup):
         rows = page.split("Commands:\n", 1)[1].split("\n\n", 1)[0].splitlines()
         descriptions = dict(line.split(maxsplit=1) for line in rows)
@@ -183,9 +183,10 @@ def test_nested_list_alias_in_help() -> None:
 
 
 @pytest.mark.parametrize("word", ["help", "ls"])
-def test_alias_words_remain_argument_and_option_values(word: str) -> None:
-    assert _parse_example(f"dicehub project get {word}")["project_id"] == word
-    assert _parse_example(f"dicehub project list --search {word}")["search_filter"] == word
+def test_alias_words_remain_argument_and_option_values(word: str, registered_cli: Command) -> None:
+    assert _parse_example(registered_cli, f"dicehub project get {word}")["project_id"] == word
+    args = _parse_example(registered_cli, f"dicehub project list --search {word}")
+    assert args["search_filter"] == word
 
 
 @pytest.mark.parametrize(
@@ -198,12 +199,12 @@ def test_aliases_outside_their_scope_are_usage_errors(arguments: list[str]) -> N
     assert result.stderr.startswith("Error: Unknown command.")
 
 
-def test_version_is_the_package_version_and_has_only_a_long_flag() -> None:
+def test_version_is_the_package_version_and_has_only_a_long_flag(registered_cli: Command) -> None:
     result = runner.invoke(app, ["--version"], prog_name="dicehub")
     assert result.exit_code == 0
     assert result.stdout == dicehub.__version__ + "\n"
     assert result.stderr == ""
-    version = next(parameter for parameter in _ROOT.params if parameter.name == "version")
+    version = next(parameter for parameter in registered_cli.params if parameter.name == "version")
     assert isinstance(version, TyperOption)
     assert version.opts == ["--version"]
     assert version.secondary_opts == []

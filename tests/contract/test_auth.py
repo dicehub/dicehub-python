@@ -216,12 +216,13 @@ def test_api_key_does_not_follow_cross_origin_redirect() -> None:
     assert api_key not in str(captured.value)
 
 
-def test_api_key_http_auth_failure_redacts_credentials_and_body() -> None:
+@pytest.mark.parametrize("status", [401, 403])
+def test_api_key_http_auth_failure_redacts_credentials_and_body(status: int) -> None:
     api_key = "sentinel-api-key"
     server_secret = "sentinel-server-secret"
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
-            403,
+            status,
             text=server_secret,
             headers={"x-debug-detail": server_secret},
             request=request,

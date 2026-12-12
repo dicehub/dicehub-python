@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 
@@ -17,14 +16,21 @@ def unknown_outcome(
     client_factory: Callable[[httpx.MockTransport], Client],
     failure: str | Mapping[str, object],
     *,
-    private: str = "sentinel",
+    private: str | None = None,
 ) -> Iterator[Client]:
     """Exercise one real SDK call. A failed write must be private and never retried."""
     calls = 0
+    markers = {"sentinel"}
+    if private is not None:
+        markers.add(private)
 
     def handle(request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
+        if "authorization" in request.headers:
+            markers.add(request.headers["authorization"].removeprefix("Bearer "))
+        else:
+            markers.add(request.headers["cookie"].removeprefix("_dicehub_session="))
         if isinstance(failure, Mapping):
             return httpx.Response(200, json=dict(failure))
         if failure == "transport":
@@ -51,6 +57,7 @@ def unknown_outcome(
     error = caught.value
     assert error.code == "MUTATION_OUTCOME_UNKNOWN"
     assert error.retryable is False
-    assert private not in str(error) + json.dumps(error.as_dict())
+    assert error.as_dict() == {"code": error.code, "message": str(error), "retryable": False}
+    assert all(marker not in str(error) for marker in markers)
     assert error.__context__ is None
     assert error.__cause__ is None

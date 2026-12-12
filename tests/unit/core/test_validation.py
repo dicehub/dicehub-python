@@ -91,6 +91,8 @@ def test_role_name_length_limit() -> None:
 
 
 def test_description_allows_newlines_but_rejects_nul() -> None:
+    assert validation.validated_description(None, "Project") is None
+    assert validation.validated_description("", "Project") == ""
     text = "line one\nline two"
     assert validation.validated_description(text, "Project") == text
     with pytest.raises(ConfigurationError, match=r"^Project description is invalid\.$"):
@@ -103,6 +105,7 @@ def test_description_rejects_non_string() -> None:
 
 
 def test_search_filter_limit_counts_characters() -> None:
+    assert validation.validated_search_filter(None, "App") is None
     assert validation.validated_search_filter("", "App") == ""
     longest = "é" * 256
     assert validation.validated_search_filter(longest, "App") == longest

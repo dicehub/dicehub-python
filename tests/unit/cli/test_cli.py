@@ -128,6 +128,9 @@ def test_auth_failure_is_structured_and_redacted(
     [("status", "--api-key"), ("whoami", "--session-cookie"), ("status", "--url")],
 )
 def test_rejects_sensitive_options(client: MagicMock, command: str, option: str) -> None:
-    result = runner.invoke(app, ["auth", command, option, "private-value", "--output", "json"])
+    env = {"DICEHUB_SESSION_COOKIE": _COOKIE} if command == "whoami" else {"DICEHUB_API_KEY": _KEY}
+    result = runner.invoke(
+        app, ["auth", command, option, "private-value", "--output", "json"], env=env
+    )
     client.assert_not_called()
     assert _output(result, 2)["error"]["code"] == "USAGE_ERROR"

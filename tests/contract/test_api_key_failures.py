@@ -1,16 +1,17 @@
 from __future__ import annotations
 
+from secrets import token_urlsafe
+
 import httpx
 import pytest
 
-from dicehub import (
-    NamespacePermission,
-    ProtocolError,
-)
+from dicehub import NamespacePermission, ProtocolError
 from tests.contract._graphql import session_client as _client
 from tests.contract._graphql import status as _status
 from tests.contract._mutations import unknown_outcome
 from tests.contract.test_api_keys import _api_key
+
+_ISSUED_VALUE = token_urlsafe()
 
 
 @pytest.mark.parametrize(
@@ -53,17 +54,17 @@ def test_update_success_without_metadata_has_unknown_outcome() -> None:
     [
         None,
         {**_api_key(), "value": None},
-        {**_api_key(apiKeyId=91), "value": "safe-secret"},
-        {**_api_key(), "value": "safe-secret", "digest": "must-not-be-accepted"},
-        {**_api_key(name="ci/agent"), "value": "safe-secret"},
-        {**_api_key(permissions=["UNKNOWN"]), "value": "safe-secret"},
-        {**_api_key(status="REVOKED"), "value": "safe-secret"},
-        {**_api_key(createdAt=None), "value": "safe-secret"},
+        {**_api_key(apiKeyId=91), "value": _ISSUED_VALUE},
+        {**_api_key(), "value": _ISSUED_VALUE, "digest": "must-not-be-accepted"},
+        {**_api_key(name="ci/agent"), "value": _ISSUED_VALUE},
+        {**_api_key(permissions=["UNKNOWN"]), "value": _ISSUED_VALUE},
+        {**_api_key(status="REVOKED"), "value": _ISSUED_VALUE},
+        {**_api_key(createdAt=None), "value": _ISSUED_VALUE},
     ],
 )
 def test_create_rejects_incompatible_success_payload(api_key: object) -> None:
     result = {"data": {"apiKeys": {"createApiKey": {"status": _status(), "apiKey": api_key}}}}
-    with unknown_outcome(_client, result) as client:
+    with unknown_outcome(_client, result, private=_ISSUED_VALUE) as client:
         client.api_keys.create(
             namespace_id="42",
             name="ci agent",
@@ -73,7 +74,7 @@ def test_create_rejects_incompatible_success_payload(api_key: object) -> None:
 
 @pytest.mark.parametrize(
     "secret",
-    ["contains space", "snowman-\N{SNOWMAN}", "\x1b[2J"],
+    ["contains space", "line\nbreak", "snowman-\N{SNOWMAN}", "\x1b[2J"],
 )
 def test_create_rejects_unsafe_secret_without_reflecting_it(secret: str) -> None:
     payload = {"status": _status(), "apiKey": {**_api_key(), "value": secret}}
