@@ -31,6 +31,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("app", "members", "remove"): ("dicehub app members remove 42 43 --yes",),
     ("config", "list"): ("dicehub config list 42",),
     ("config", "get"): ("dicehub config get 42",),
+    ("config", "set-default"): ("dicehub config set-default 42 --yes",),
     ("config", "create"): (
         "dicehub config create 42 --name Baseline",
         "dicehub config create 42 --source-config-id 43 --name Variant",
@@ -51,6 +52,10 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("config", "content", "delete"): (
         "dicehub config content delete 42 solver/control.yaml --area texts --yes",
+    ),
+    ("file", "list"): ("dicehub file list --run-id 12345678-1234-5678-9234-567812345678",),
+    ("file", "download"): (
+        "dicehub file download 12345678-1234-5678-9234-567812345678 --destination ./result.csv",
     ),
     ("group", "list"): (
         "dicehub group list",
@@ -106,6 +111,14 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
         "dicehub resource list 42 --path meshes --type file --recursive",
     ),
     ("resource", "get"): ("dicehub resource get 12345678-1234-5678-9234-567812345678",),
+    ("resource", "get-by-key"): ("dicehub resource get-by-key 42 notes/readme.txt",),
+    ("resource", "get-text"): ("dicehub resource get-text 12345678-1234-5678-9234-567812345678",),
+    ("resource", "create-text"): (
+        "dicehub resource create-text --namespace-id 42 --path notes.txt --file ./notes.txt --yes",
+    ),
+    ("resource", "set-text"): (
+        "dicehub resource set-text 12345678-1234-5678-9234-567812345678 --file - --yes",
+    ),
     ("resource", "upload"): ("dicehub resource upload 42 meshes/cube.stl ./cube.stl",),
     ("resource", "download"): (
         "dicehub resource download 42 meshes/cube.stl ./downloaded-cube.stl",

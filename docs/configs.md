@@ -170,6 +170,20 @@ Text is read from a local UTF-8 file for `set-text`; it is never accepted as a c
 Downloads require an explicit destination and refuse to overwrite it unless `--overwrite` is set.
 Content deletion is permanent, accepts files or subtrees, and requires `--yes`.
 
+## Select the default configuration
+
+Use a session with `EDIT_APP` to change the default configuration for the app. Both Python
+clients support `client.configs.set_default(config_id=config_id)`. Use `await` with
+`AsyncClient`. This operation requires GraphQL. API keys and REST v2 fail before any request.
+See the [session example](../examples/set_default_config.py).
+
+```bash
+dicehub config set-default "$DICEHUB_CONFIG_ID" --yes
+```
+
+The CLI also accepts `--force`. If the result is unknown, check the app's default configuration
+before you try again.
+
 ## Authorization boundary
 
 A project-scoped key reaches configurations in apps inside that project only. A group-scoped key

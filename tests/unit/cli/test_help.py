@@ -212,6 +212,9 @@ def test_ls_execution_matches_list(path: tuple[str, ...], monkeypatch: pytest.Mo
     service = SimpleNamespace(list=list_records, list_content=list_records)
     domain = "api_keys" if path[0] == "api-key" else path[0] + "s"
     client = cast(Client, SimpleNamespace(**{domain: service}))
+    if path == ("file",):
+        runs = SimpleNamespace(get=lambda run_id: SimpleNamespace(run_id=run_id, namespace_id="42"))
+        client = cast(Client, SimpleNamespace(runs=runs, resources=service))
 
     def run_fake(action: Callable[[Client], object], output: object, **kwargs: object) -> object:
         return action(client)

@@ -44,6 +44,11 @@ class HelpGroup(TyperGroup):
 
     @usage_errors
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        if ctx.parent is None:
+            # Resolve only the group position, including in 'dicehub help files ...'.
+            index = 1 if args[:1] == ["help"] else 0
+            if len(args) > index and args[index] in {"files", "resources"}:
+                args[index] = args[index][:-1]
         if ctx.parent is None and "dicehub.usage_output" not in ctx.meta:
             ctx.meta["dicehub.usage_output"] = usage_output(self, args)
         if ctx.parent is None and args[:1] == ["help"] and not ctx.resilient_parsing:

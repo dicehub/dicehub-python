@@ -67,7 +67,9 @@ class AsyncClient:
             self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
         )
         self.configs = AsyncConfigsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
+            self._graphql,
+            rest_api=self._graphql if api_protocol == "rest_v2" else None,
+            identity_mode=expected_identity_mode,
         )
         self.groups = AsyncGroupsService(
             self._graphql,

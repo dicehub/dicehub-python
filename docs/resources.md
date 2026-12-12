@@ -184,6 +184,22 @@ Do not assume that a key which can list projects, apps, configurations, or runs 
 storage. Listing metadata does not imply reading content, uploading, replacing, or deleting it.
 The server remains the authority for scope and permission checks.
 
+## Individual result files
+
+Use `file list` to get entries relative to one run's result directory. The CLI gets the run
+namespace and requests one recursive resource page. It checks the namespace, result path,
+page bounds, and duplicate file IDs and paths. Folders and channels count toward the page size.
+
+```bash
+dicehub file list --run-id "$DICEHUB_RUN_ID" --limit 20
+dicehub file download "$DICEHUB_FILE_ID" --destination ./result.csv
+```
+
+Use the `file_id` from the listing. Download resolves that ID and accepts only `FILE` and
+`TEXT`. The destination must be a new local file in an existing directory. The CLI never
+uses the remote filename as a local path. Set `--max-bytes` to change the 256 MiB default
+up to 2 GiB. Use `--output` to select the receipt format. The alias `files` also works.
+
 ## CLI
 
 The singular `resource` command exposes the same fixed operations:
@@ -194,11 +210,20 @@ export DICEHUB_SESSION_COOKIE=FROM_A_SECRET_MANAGER
 
 dicehub resource list "$DICEHUB_NAMESPACE_ID" --path meshes --type file --recursive --output json
 dicehub resource get "$DICEHUB_RESOURCE_ID" --output json
+dicehub resource get-by-key "$DICEHUB_NAMESPACE_ID" notes/agent.yaml
+dicehub resource get-text "$DICEHUB_RESOURCE_ID"
+dicehub resource create-text --namespace-id "$DICEHUB_NAMESPACE_ID" \
+  --path notes/agent.yaml --file ./agent.yaml --yes
+dicehub resource set-text "$DICEHUB_RESOURCE_ID" --file - --yes < ./agent.yaml
 dicehub resource upload "$DICEHUB_NAMESPACE_ID" meshes/cube.stl ./cube.stl --output json
 dicehub resource download \
   "$DICEHUB_NAMESPACE_ID" meshes/cube.stl ./downloaded-cube.stl --output json
 dicehub resource delete "$DICEHUB_RESOURCE_ID" --yes --output json
 ```
+
+The alias `resources` also works. Text writes require `--yes` or `--force`. Use a UTF-8 file
+or `--file -` with piped input. The limit is 2 MiB. A create operation can replace the resource
+at that path. Use JSON for the original content. Text output escapes control characters.
 
 `resource list` uses `--path`, `--type`, `--recursive`, `--offset`, `--limit`, and `--cursor`.
 `resource upload` and `resource download` accept an optional `--max-bytes`. Download refuses an
