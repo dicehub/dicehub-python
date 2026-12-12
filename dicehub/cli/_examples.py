@@ -37,6 +37,9 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("config", "update"): ("dicehub config update 42 --name Baseline",),
     ("config", "delete"): ("dicehub config delete 42 --yes",),
+    ("config", "import-geometry"): (
+        "dicehub config import-geometry --config-id 42 --filename cube.stl --yes",
+    ),
     ("config", "content", "list"): (
         "dicehub config content list 42 --area texts",
         "dicehub config content list 42 --area files --recursive",
@@ -44,6 +47,9 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("config", "content", "get-text"): ("dicehub config content get-text 42 solver/control.yaml",),
     ("config", "content", "set-text"): (
         "dicehub config content set-text 42 solver/control.yaml ./control.yaml",
+    ),
+    ("config", "content", "set-values"): (
+        "dicehub config content set-values --config-id 42 --path control.yaml --file updates.json",
     ),
     ("config", "content", "upload"): ("dicehub config content upload 42 mesh/mesh.bin ./mesh.bin",),
     ("config", "content", "download"): (

@@ -71,8 +71,17 @@ client.configs.set_values(
 )
 ```
 
-This operation is SDK-only in v1; there is no matching CLI command. Connected app and editor
-clients receive one incremental collaboration update for the complete batch.
+To send the same batch from the CLI, use the [example JSON file](../examples/config_updates.json).
+Each update has a `path` array of exact key names and a `value`. The CLI accepts a regular
+UTF-8 file or piped stdin. The input, including whitespace, must fit in 2 MiB.
+
+```bash
+dicehub config content set-values --config-id "$DICEHUB_CONFIG_ID" \
+  --path solver/control.yaml --file examples/config_updates.json
+```
+
+The CLI returns the config ID, resource path and `updated` flag. Connected app and editor clients
+receive one incremental collaboration update for the complete batch.
 
 Each YAML value path has 1 to 64 non-empty printable UTF-8 segments, each no longer than 255
 characters. The UTF-8 encoding of all segments plus separators is limited to 1024 bytes. Segments
@@ -270,6 +279,13 @@ with dh.Client(
     print(import_runs.conversion_run.run_id, import_runs.conversion_run.state.value)
     if import_runs.setup_run is not None:
         print(import_runs.setup_run.run_id, import_runs.setup_run.state.value)
+```
+
+The CLI can also import an uploaded file. The `--filename` option identifies the upload in
+the configuration. Conversion and setup can incur charges, so the command requires `--yes`.
+
+```bash
+dicehub config import-geometry --config-id "$DICEHUB_CONFIG_ID" --filename cube.stl --yes
 ```
 
 `import_geometry()` accepts only a bare ASCII `.stl` filename normalized like the web uploader. The
