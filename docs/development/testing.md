@@ -104,6 +104,13 @@ Set `DICEHUB_LIVE_GROUP_MANAGEMENT_TEST=1` with session-cookie authentication to
 managed-key lifecycle. That case creates and deletes its own group, subgroup, API key, avatar, and
 memberships.
 
+For the read-only membership search test, set `DICEHUB_LIVE_MEMBERSHIP_SEARCH_TEST=1`.
+Use a local server with two known namespaces. Set `DICEHUB_LIVE_NAMESPACE_ID` to a namespace
+where the key can manage members and `DICEHUB_LIVE_OUTSIDE_NAMESPACE_ID` to a namespace outside
+the key scope. Set `DICEHUB_LIVE_ELIGIBLE_USERNAME` and `DICEHUB_LIVE_PRIVATE_USERNAME` to the
+exact usernames of one eligible user and one existing private user. Supply the scoped key
+through `DICEHUB_API_KEY`. The test defaults to `http://127.0.0.1:18090`.
+
 The app-membership lifecycle needs `DICEHUB_LIVE_APP_MEMBERSHIP_TEST=1`, a session cookie, and an
 explicit `DICEHUB_LIVE_APP_TEMPLATE_ID`. It creates one private project and app, removes its exact
 direct membership in `finally`, and then deletes the exact project ID.

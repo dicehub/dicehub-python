@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from dicehub._core.rest_models import WireModel
+from dicehub.users._validation import MAX_CANDIDATES, CandidateUserId, CandidateUsername
 
 
 class UserDetail(WireModel):
@@ -43,5 +44,10 @@ class UserResult(WireModel):
     user: UserDetail | UserProfile
 
 
+class CandidateProfile(UserProfile):
+    user_id: CandidateUserId
+    username: CandidateUsername
+
+
 class CandidateList(WireModel):
-    items: tuple[UserProfile, ...]
+    items: tuple[CandidateProfile, ...] = Field(max_length=MAX_CANDIDATES)

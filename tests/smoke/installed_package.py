@@ -24,7 +24,7 @@ DOMAINS = (
     "users",
 )
 COMMANDS = {
-    (): ("auth", "api-key", "app", "config", "group", "project", "run", "template"),
+    (): ("auth", "api-key", "app", "config", "group", "project", "run", "team", "template", "user"),
     ("api-key",): ("list", "get", "permissions", "create", "update", "revoke"),
     ("app",): ("create", "update", "delete", "get-by-route", "roles", "members"),
     ("app", "members"): ("list-users", "list-teams", "add", "update", "remove"),
@@ -46,7 +46,9 @@ COMMANDS = {
     ("project",): ("delete", "roles", "members"),
     ("project", "members"): ("list-users", "list-teams", "add", "update", "remove"),
     ("run",): ("list", "get", "status", "wait", "watch", "start", "stop", "download-results"),
+    ("team",): ("get-by-route",),
     ("template",): ("list", "get", "get-by-route"),
+    ("user",): ("search", "resolve"),
     ("api-key", "create"): (),
     ("auth", "status"): (),
     ("config", "content"): (),
