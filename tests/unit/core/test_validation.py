@@ -23,8 +23,8 @@ def test_id_length_bounds() -> None:
     assert validation.validated_id("1", "project ID") == "1"
     longest = "9" * 256
     assert validation.validated_id(longest, "project ID") == longest
-    with pytest.raises(ConfigurationError):
-        validation.validated_id(longest + "0", "project ID")
+    with pytest.raises(ConfigurationError, match=r"^Template ID is invalid\.$"):
+        validation.validated_id(longest + "0", "Template ID", message="Template ID is invalid.")
 
 
 @pytest.mark.parametrize("value", ["", "0", "01", "+1", "1.0", " 1", "\u0661", 1])
@@ -83,7 +83,8 @@ def test_role_name_rejects_invalid_values(value: Any) -> None:
         validation.validated_role_name(value, "Group")
 
 
-def test_role_name_length_limit() -> None:
+def test_role_name_length_bounds() -> None:
+    assert validation.validated_role_name("x", "Group") == "x"
     longest = "x" * 128
     assert validation.validated_role_name(longest, "Group") == longest
     with pytest.raises(ConfigurationError):
@@ -165,11 +166,13 @@ def test_printable_cursor_accepts_text_outside_visible_ascii(value: str) -> None
         validation.validated_cursor(value, "App")
 
 
-def test_cursor_length_limit() -> None:
-    longest = "x" * 16_384
+def test_visible_ascii_cursor_bounds() -> None:
+    longest = "!" + "x" * 16_382 + "~"
     assert validation.validated_cursor(longest, "App") == longest
     with pytest.raises(ConfigurationError):
         validation.validated_cursor(longest + "x", "App")
+    with pytest.raises(ConfigurationError):
+        validation.validated_cursor("\x7f", "App")
 
 
 @pytest.mark.parametrize("value", ["bad\ncursor", 1])
