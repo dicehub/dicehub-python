@@ -96,6 +96,8 @@ def test_upload_stream_uses_fixed_same_origin_post_and_local_hash() -> None:
         sha256=hashlib.sha256(content).hexdigest(),
         server_verified=False,
     )
+    with pytest.raises((TypeError, ValueError)):
+        receipt.path = "other.bin"
 
 
 def test_upload_file_wraps_a_path_and_returns_a_local_receipt(tmp_path: Path) -> None:
@@ -405,7 +407,7 @@ def test_storage_does_not_follow_cross_origin_redirects() -> None:
     assert len(requests) == 1
 
 
-@pytest.mark.parametrize("failure", ["transport", "http", "protocol"])
+@pytest.mark.parametrize("failure", ["transport", "http", "invalid_json", "invalid_receipt"])
 def test_upload_ambiguity_is_non_retryable_and_redacted(failure: str) -> None:
     request_count = 0
 
@@ -416,6 +418,8 @@ def test_upload_ambiguity_is_non_retryable_and_redacted(failure: str) -> None:
             raise httpx.ConnectError("test-api-key sentinel transport detail", request=request)
         if failure == "http":
             return httpx.Response(503, text="sentinel server body", request=request)
+        if failure == "invalid_receipt":
+            return httpx.Response(200, json={"unexpected": "sentinel"}, request=request)
         return httpx.Response(200, text="not-json", request=request)
 
     with (
@@ -434,32 +438,6 @@ def test_upload_ambiguity_is_non_retryable_and_redacted(failure: str) -> None:
     assert "test-api-key" not in str(captured.value)
     assert captured.value.__context__ is None
     assert captured.value.__cause__ is None
-
-
-def test_upload_rejects_malformed_rest_receipt_as_unknown_outcome() -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, json={"unexpected": True}, request=request)
-    )
-
-    with _client(transport) as client, pytest.raises(MutationOutcomeUnknownError):
-        client.storage.upload(
-            namespace_id=NAMESPACE_ID,
-            path="malformed-receipt.bin",
-            source=io.BytesIO(CONTENT),
-        )
-
-
-def test_receipt_models_are_immutable_and_strict() -> None:
-    receipt = UploadReceipt(
-        namespace_id=NAMESPACE_ID,
-        path="file.bin",
-        bytes_sent=len(CONTENT),
-        sha256=hashlib.sha256(CONTENT).hexdigest(),
-    )
-
-    assert receipt.server_verified is False
-    with pytest.raises((TypeError, ValueError)):
-        receipt.path = "other.bin"
 
 
 def test_transport_failures_are_not_retried_for_download() -> None:

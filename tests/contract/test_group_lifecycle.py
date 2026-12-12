@@ -12,16 +12,10 @@ from dicehub import (
     ConfigurationError,
     GroupDetail,
     GroupVisibility,
-    MutationOutcomeUnknownError,
 )
-
-
-def _api_key_client(transport: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=transport,
-    )
+from tests.contract._graphql import api_key_client as _api_key_client
+from tests.contract._graphql import status as _status
+from tests.contract._mutations import unknown_outcome
 
 
 def _session_client(transport: httpx.MockTransport) -> Client:
@@ -30,10 +24,6 @@ def _session_client(transport: httpx.MockTransport) -> Client:
         session_cookie="test-session-cookie",
         transport=transport,
     )
-
-
-def _status() -> dict[str, object]:
-    return {"succeeded": True, "error": None}
 
 
 def _created_group(*, parent_id: str | None) -> dict[str, object]:
@@ -224,33 +214,14 @@ def test_set_and_clear_avatar_use_bounded_base64_variables() -> None:
 
 
 def test_successful_create_without_group_has_unknown_outcome() -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json=_create_response(parent_id="42", group=None),
-            request=request,
-        )
-    )
-
-    with _api_key_client(transport) as client, pytest.raises(MutationOutcomeUnknownError):
+    with unknown_outcome(_api_key_client, _create_response(parent_id="42", group=None)) as client:
         client.groups.create(name="Automation", slug="automation", parent_id="42")
 
 
 @pytest.mark.parametrize("operation", ["create", "avatar", "delete", "move"])
 def test_lifecycle_mutations_are_not_retried_after_transport_failure(operation: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        raise httpx.ConnectError("sentinel transport details", request=request)
-
-    transport = httpx.MockTransport(handler)
     client_factory = _session_client if operation == "move" else _api_key_client
-    with (
-        client_factory(transport) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(client_factory, "transport") as client:
         if operation == "create":
             client.groups.create(name="Automation", slug="automation", parent_id="42")
         elif operation == "avatar":
@@ -259,8 +230,3 @@ def test_lifecycle_mutations_are_not_retried_after_transport_failure(operation: 
             client.groups.delete(group_id="73")
         else:
             client.groups.move(group_id="73", to_group_id="42")
-
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None

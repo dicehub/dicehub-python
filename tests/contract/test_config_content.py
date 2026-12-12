@@ -8,7 +8,6 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     ConfigContentArea,
     ConfigContentEntry,
     ConfigContentPage,
@@ -17,14 +16,7 @@ from dicehub import (
     ProtocolError,
     SortOrder,
 )
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
+from tests.contract._graphql import api_key_client as _client
 
 
 def _default_response(field: str) -> dict[str, object]:
@@ -119,6 +111,8 @@ def test_list_content_uses_fixed_operation_and_returns_typed_page() -> None:
 
 
 def test_text_operations_use_fixed_documents() -> None:
+    # Config text must remain readable above the standard 64 KiB response limit.
+    content = "x" * (70 * 1024)
     requests: list[dict[str, object]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -132,7 +126,7 @@ def test_text_operations_use_fixed_documents() -> None:
                     "configs": {
                         "getConfigText": {
                             "status": {"succeeded": True, "error": None},
-                            "content": "value: 7\n",
+                            "content": content,
                         }
                     }
                 }
@@ -144,7 +138,7 @@ def test_text_operations_use_fixed_documents() -> None:
         return httpx.Response(200, json=response, request=request)
 
     with _client(httpx.MockTransport(handler)) as client:
-        assert client.configs.get_text(config_id="301", path="boundary/inlet.yaml") == "value: 7\n"
+        assert client.configs.get_text(config_id="301", path="boundary/inlet.yaml") == content
         client.configs.set_text(
             config_id="301",
             path="boundary/inlet.yaml",
@@ -166,29 +160,6 @@ def test_text_operations_use_fixed_documents() -> None:
         "path": "boundary/inlet.yaml",
         "content": "value: 8\n",
     }
-
-
-def test_get_text_allows_valid_content_larger_than_the_default_envelope() -> None:
-    content = "x" * (70 * 1024)
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json={
-                "data": {
-                    "configs": {
-                        "getConfigText": {
-                            "status": {"succeeded": True, "error": None},
-                            "content": content,
-                        }
-                    }
-                }
-            },
-            request=request,
-        )
-    )
-
-    with _client(transport) as client:
-        assert client.configs.get_text(config_id="301", path="large.txt") == content
 
 
 def test_get_text_keeps_its_larger_response_envelope_bounded() -> None:

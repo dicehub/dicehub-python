@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from pathlib import Path
 from types import TracebackType
 from typing import Any, ClassVar, cast
@@ -200,7 +201,7 @@ def _json(result: Any) -> dict[str, Any]:
     return cast(dict[str, Any], payload)
 
 
-def test_list_and_get_emit_clean_json_and_forward_exact_values() -> None:
+def test_list_with_key_and_get_with_session_forward_exact_values() -> None:
     listed = _invoke(
         [
             "resource",
@@ -219,9 +220,22 @@ def test_list_and_get_emit_clean_json_and_forward_exact_values() -> None:
             "opaque",
         ]
     )
-    fetched = _invoke(["resource", "get", RESOURCE_ID])
+    session = secrets.token_urlsafe()
+    fetched = _invoke(
+        ["resource", "get", RESOURCE_ID],
+        environment={"DICEHUB_SESSION_COOKIE": session, "DICEHUB_URL": "https://dicehub.test"},
+    )
 
     assert listed.exit_code == fetched.exit_code == 0
+    assert _FakeClient.constructions == [
+        {
+            "base_url": "https://dicehub.test",
+            "api_key": _api_key_environment()["DICEHUB_API_KEY"],
+            "session_cookie": None,
+        },
+        {"base_url": "https://dicehub.test", "api_key": None, "session_cookie": session},
+    ]
+    assert session not in fetched.stdout + fetched.stderr
     assert _FakeResources.calls == [
         (
             "list",
@@ -253,34 +267,6 @@ def test_list_and_get_emit_clean_json_and_forward_exact_values() -> None:
         "error": None,
     }
     assert "sentinel-api-key" not in listed.stdout + listed.stderr + fetched.stdout + fetched.stderr
-
-
-@pytest.mark.parametrize(
-    ("credential_name", "credential_value", "client_field"),
-    [
-        ("DICEHUB_API_KEY", "sentinel-api-key", "api_key"),
-        ("DICEHUB_SESSION_COOKIE", "sentinel-session-cookie", "session_cookie"),
-    ],
-)
-def test_resource_commands_accept_api_key_or_session_cookie(
-    credential_name: str,
-    credential_value: str,
-    client_field: str,
-) -> None:
-    result = _invoke(
-        ["resource", "get", RESOURCE_ID],
-        environment={credential_name: credential_value, "DICEHUB_URL": "https://dicehub.test"},
-    )
-
-    assert result.exit_code == 0, result.output
-    assert _FakeClient.constructions == [
-        {
-            "base_url": "https://dicehub.test",
-            "api_key": credential_value if client_field == "api_key" else None,
-            "session_cookie": credential_value if client_field == "session_cookie" else None,
-        }
-    ]
-    assert _json(result)["data"]["resource"] == _resource().model_dump(mode="json")
 
 
 def test_upload_and_download_route_receipts_with_exact_parameters(tmp_path: Path) -> None:
@@ -374,26 +360,7 @@ def test_text_output_escapes_untrusted_resource_fields() -> None:
     result = _invoke(["resource", "get", RESOURCE_ID, "--output", "text"])
 
     assert result.exit_code == 0
+    assert _FakeClient.constructions[0]["api_key"] == _api_key_environment()["DICEHUB_API_KEY"]
     assert result.stdout == (f"{RESOURCE_ID}\\n\t101\\t\tdata/unsafe\\x1b]8;;spoof\\x07\tFILE\\r\n")
     assert "\x1b" not in result.stdout
     assert result.stdout.count("\n") == 1
-
-
-@pytest.mark.parametrize(
-    ("option", "value"),
-    [
-        ("--api-key", "sentinel-api-key"),
-        ("--session-cookie", "sentinel-session-cookie"),
-        ("--url", "https://attacker.test"),
-    ],
-)
-def test_credentials_and_url_are_not_command_arguments(option: str, value: str) -> None:
-    result = _invoke(
-        ["resource", "get", RESOURCE_ID, option, value],
-        environment=_api_key_environment(),
-    )
-
-    assert result.exit_code == 2
-    assert _FakeClient.constructions == []
-    assert _FakeResources.calls == []
-    assert value not in result.stdout + result.stderr + repr(result.exception)

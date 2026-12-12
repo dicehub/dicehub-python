@@ -15,16 +15,6 @@ from dicehub.projects import ProjectOrderField, ProjectVisibility, SortOrder
 runner = CliRunner()
 
 
-def _exception_chain_text(error: BaseException | None) -> str:
-    values: list[str] = []
-    seen: set[int] = set()
-    while error is not None and id(error) not in seen:
-        seen.add(id(error))
-        values.append(repr(error))
-        error = error.__cause__ or error.__context__
-    return " ".join(values)
-
-
 def _project(*, name: str = "Demo") -> Project:
     return Project(
         project_id="41",
@@ -51,13 +41,10 @@ def _project_detail(*, name: str = "Demo") -> ProjectDetail:
 
 class _FakeProjects:
     calls: ClassVar[list[tuple[str, dict[str, object]]]] = []
-    error: ClassVar[Exception | None] = None
     detail: ClassVar[ProjectDetail] = _project_detail()
 
     def _record(self, name: str, values: dict[str, object]) -> None:
         self.calls.append((name, values))
-        if self.error is not None:
-            raise self.error
 
     def list(
         self,
@@ -176,7 +163,6 @@ class _FakeClient:
 @pytest.fixture(autouse=True)
 def reset_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeProjects.calls = []
-    _FakeProjects.error = None
     _FakeProjects.detail = _project_detail()
     _FakeClient.constructions = []
     monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
@@ -193,12 +179,12 @@ def _json(result: Any) -> dict[str, Any]:
     return cast(dict[str, Any], payload)
 
 
-def test_list_uses_api_key_and_emits_structured_page() -> None:
+def test_ls_alias_uses_api_key_and_emits_structured_page() -> None:
     result = runner.invoke(
         cli_module.app,
         [
             "project",
-            "list",
+            "ls",
             "--user-id",
             "9",
             "--group-id",
@@ -266,10 +252,11 @@ def test_list_uses_api_key_and_emits_structured_page() -> None:
     assert "sentinel-api-key" not in result.stdout + result.stderr
 
 
-def test_read_uses_api_key() -> None:
+def test_get_text_escapes_terminal_controls() -> None:
+    _FakeProjects.detail = _project_detail(name="demo\x1b]8;;spoof\x07")
     result = runner.invoke(
         cli_module.app,
-        ["project", "get", "41"],
+        ["project", "get", "41", "--output", "text"],
         env={
             "DICEHUB_API_KEY": "sentinel-api-key",
             "DICEHUB_URL": "https://dicehub.test",
@@ -277,49 +264,37 @@ def test_read_uses_api_key() -> None:
     )
 
     assert result.exit_code == 0
-    assert _FakeClient.constructions == [
-        {
-            "base_url": "https://dicehub.test",
-            "api_key": "sentinel-api-key",
-            "session_cookie": None,
-        }
-    ]
     assert _FakeProjects.calls == [("get", {"project_id": "41"})]
-    payload = _json(result)
-    assert payload["data"]["project"]["description"] == "Description"
-    assert "sentinel-api-key" not in result.stdout + result.stderr
+    assert result.stdout == "41\t/group/demo\tdemo\\x1b]8;;spoof\\x07\tPRIVATE\n"
+    assert "\x1b" not in result.stdout
 
 
-def test_get_by_route_passes_exact_route() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get-by-route", "/group/demo"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
+def test_get_by_id_and_route_return_the_same_metadata_on_hosted_origin() -> None:
+    _FakeProjects.detail = _project_detail(name="demo\N{RIGHT-TO-LEFT OVERRIDE}txt")
+    env = {"DICEHUB_API_KEY": "sentinel-api-key"}
+    result = runner.invoke(cli_module.app, ["project", "get", "41"], env=env)
+    by_route = runner.invoke(cli_module.app, ["project", "get-by-route", "/group/demo"], env=env)
+
+    assert result.exit_code == by_route.exit_code == 0
+    assert (
+        _FakeClient.constructions
+        == [
+            {
+                "base_url": "https://dicehub.com",
+                "api_key": "sentinel-api-key",
+                "session_cookie": None,
+            }
+        ]
+        * 2
     )
-
-    assert result.exit_code == 0
-    assert _FakeProjects.calls == [("get_by_route", {"route": "/group/demo"})]
-
-
-def test_api_key_read_uses_hosted_origin_by_default_and_redacts_key() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get", "41"],
-        env={"DICEHUB_API_KEY": "sentinel-api-key"},
-    )
-
-    assert result.exit_code == 0
-    assert _FakeClient.constructions == [
-        {
-            "base_url": "https://dicehub.com",
-            "api_key": "sentinel-api-key",
-            "session_cookie": None,
-        }
+    assert _FakeProjects.calls == [
+        ("get", {"project_id": "41"}),
+        ("get_by_route", {"route": "/group/demo"}),
     ]
-    assert _FakeProjects.calls == [("get", {"project_id": "41"})]
+    assert _json(by_route) == _json(result)
+    assert _json(result)["data"]["project"] == _FakeProjects.detail.model_dump(mode="json")
+    assert "\\u202e" in result.stdout
+    assert "\N{RIGHT-TO-LEFT OVERRIDE}" not in result.stdout
     assert "sentinel-api-key" not in result.stdout + result.stderr + repr(result.exception)
 
 
@@ -370,14 +345,7 @@ def test_create_passes_all_options_with_api_key() -> None:
     assert "sentinel-api-key" not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize(
-    ("scope_arguments", "expected_group_id"),
-    [([], None), (["--group-id", "7"], "7")],
-)
-def test_create_uses_api_key_without_exposing_it(
-    scope_arguments: list[str],
-    expected_group_id: str | None,
-) -> None:
+def test_personal_project_defaults_to_private_without_group() -> None:
     result = runner.invoke(
         cli_module.app,
         [
@@ -387,7 +355,6 @@ def test_create_uses_api_key_without_exposing_it(
             "Agent project",
             "--slug",
             "agent-project",
-            *scope_arguments,
         ],
         env={
             "DICEHUB_API_KEY": "sentinel-api-key",
@@ -409,7 +376,7 @@ def test_create_uses_api_key_without_exposing_it(
             {
                 "name": "Agent project",
                 "slug": "agent-project",
-                "group_id": expected_group_id,
+                "group_id": None,
                 "description": None,
                 "visibility": ProjectVisibility.PRIVATE,
             },

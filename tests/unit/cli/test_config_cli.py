@@ -334,15 +334,3 @@ def test_text_output_is_tab_separated() -> None:
 
     assert result.exit_code == 0
     assert result.stdout == "301\t101\tBaseline\tTrue\n"
-
-
-def test_config_help_exposes_metadata_and_content_operations() -> None:
-    result = runner.invoke(cli_module.app, ["config", "--help"])
-
-    assert result.exit_code == 0
-    assert "list" in result.stdout
-    assert "get" in result.stdout
-    assert "create" in result.stdout
-    assert "update" in result.stdout
-    assert "content" in result.stdout
-    assert "delete" in result.stdout

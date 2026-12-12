@@ -37,12 +37,10 @@ class _FakeRuns:
         *,
         config_id: str,
         machine_type_id: str,
-        node_count: int = 1,
-        cpu_count: int | None = None,
-        notify: bool = False,
+        node_count: int,
+        cpu_count: int | None,
+        notify: bool,
     ) -> RunStatus:
-        if self.error is not None:
-            raise self.error
         self.calls.append(
             (
                 "start",
@@ -55,6 +53,8 @@ class _FakeRuns:
                 },
             )
         )
+        if self.error is not None:
+            raise self.error
         return _status()
 
     def stop(self, *, run_id: str) -> None:
@@ -167,28 +167,6 @@ def test_start_passes_explicit_options_and_emits_status_json() -> None:
     assert "sentinel-api-key" not in result.stdout + result.stderr
 
 
-def test_start_defaults_are_forwarded_explicitly() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["run", "start", "301", "--machine-type", "local", "--yes"],
-        env=_environment(),
-    )
-
-    assert result.exit_code == 0, result.output
-    assert _FakeRuns.calls == [
-        (
-            "start",
-            {
-                "config_id": "301",
-                "machine_type_id": "local",
-                "node_count": 1,
-                "cpu_count": None,
-                "notify": False,
-            },
-        )
-    ]
-
-
 def test_stop_requires_confirmation_before_client_construction() -> None:
     result = runner.invoke(
         cli_module.app,
@@ -256,7 +234,7 @@ def test_stop_text_reports_request_not_terminal_state() -> None:
     assert result.stdout == f"Stop requested for run {RUN_ID}.\n"
 
 
-def test_mutation_unknown_error_is_machine_readable_and_not_retried() -> None:
+def test_start_with_defaults_reports_unknown_outcome_without_retry() -> None:
     _FakeRuns.error = MutationOutcomeUnknownError("Run outcome unknown.")
     result = runner.invoke(
         cli_module.app,
@@ -265,7 +243,18 @@ def test_mutation_unknown_error_is_machine_readable_and_not_retried() -> None:
     )
 
     assert result.exit_code == 5
-    assert _FakeRuns.calls == []
+    assert _FakeRuns.calls == [
+        (
+            "start",
+            {
+                "config_id": "301",
+                "machine_type_id": "local",
+                "node_count": 1,
+                "cpu_count": None,
+                "notify": False,
+            },
+        )
+    ]
     payload = _json(result)
     assert payload["error"]["code"] == "MUTATION_OUTCOME_UNKNOWN"
     assert payload["error"]["retryable"] is False

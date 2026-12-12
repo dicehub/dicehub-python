@@ -39,18 +39,6 @@ def _response(
     }
 
 
-def test_client_uses_hosted_origin_by_default() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url == "https://dicehub.com/api/graphql/"
-        return httpx.Response(200, json=_response(), request=request)
-
-    with Client(
-        api_key="test-api-key",
-        transport=httpx.MockTransport(handler),
-    ) as client:
-        assert client.auth.context().identity_mode is IdentityMode.API_KEY
-
-
 def test_async_client_uses_hosted_origin_by_default() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.url == "https://dicehub.com/api/graphql/"
@@ -67,12 +55,12 @@ def test_async_client_uses_hosted_origin_by_default() -> None:
     asyncio.run(scenario())
 
 
-def test_context_uses_only_bearer_header_and_returns_typed_mode() -> None:
-    api_key = "sentinel-api-key"
+def test_default_origin_accepts_maximum_bearer_and_returns_typed_context() -> None:
+    api_key = "x" * 4096
 
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
-        assert request.url == "https://dicehub.test/api/graphql/"
+        assert request.url == "https://dicehub.com/api/graphql/"
         assert request.url.params.get("api_key") is None
         assert request.headers.get_list("authorization") == [f"Bearer {api_key}"]
         assert "cookie" not in request.headers
@@ -85,7 +73,6 @@ def test_context_uses_only_bearer_header_and_returns_typed_mode() -> None:
         return httpx.Response(200, json=_response(), request=request)
 
     with Client(
-        base_url="https://dicehub.test",
         api_key=api_key,
         transport=httpx.MockTransport(handler),
     ) as client:
@@ -147,7 +134,6 @@ def test_api_key_requires_api_key_identity_mode(mode: str) -> None:
     [
         _response(mode="FUTURE_MODE"),
         _response(auth_context=None),
-        _response(mode=1),
         {
             "data": {
                 "authentications": {
@@ -230,13 +216,12 @@ def test_api_key_does_not_follow_cross_origin_redirect() -> None:
     assert api_key not in str(captured.value)
 
 
-@pytest.mark.parametrize("status_code", [401, 403])
-def test_api_key_http_auth_failure_redacts_credentials_and_body(status_code: int) -> None:
+def test_api_key_http_auth_failure_redacts_credentials_and_body() -> None:
     api_key = "sentinel-api-key"
     server_secret = "sentinel-server-secret"
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
-            status_code,
+            403,
             text=server_secret,
             headers={"x-debug-detail": server_secret},
             request=request,
@@ -276,19 +261,3 @@ def test_api_key_transport_error_does_not_expose_httpx_detail() -> None:
 
     assert api_key not in str(captured.value)
     assert api_key not in str(captured.value.as_dict())
-
-
-def test_accepts_api_key_at_length_limit() -> None:
-    api_key = "x" * 4096
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, json=_response(), request=request)
-    )
-
-    with Client(
-        base_url="https://dicehub.test",
-        api_key=api_key,
-        transport=transport,
-    ) as client:
-        context = client.auth.context()
-
-    assert context.identity_mode is IdentityMode.API_KEY

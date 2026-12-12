@@ -9,7 +9,6 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     ProtocolError,
     Run,
     RunDetail,
@@ -23,6 +22,8 @@ from dicehub import (
     RunType,
     SortOrder,
 )
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
 
 RUN_ID = "12345678-1234-5678-9234-567812345678"
 STUDY_ID = "87654321-4321-6789-a234-567812345678"
@@ -117,18 +118,6 @@ def _assert_run_selection(
     assert fields.isdisjoint(SENSITIVE_RUN_FIELDS)
 
 
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
-
-
 def _run() -> dict[str, object]:
     return {
         "runId": RUN_ID,
@@ -141,23 +130,28 @@ def _run() -> dict[str, object]:
     }
 
 
+# The server does not limit the length of these run detail strings.
+_LONG = "x" * 2048
+
+
 def _run_detail() -> dict[str, object]:
     return {
         **_run(),
+        "name": "Baseline" + _LONG,
         "runInternalId": 17,
-        "machineTypeId": "local",
+        "machineTypeId": "local" + _LONG,
         "nodeCount": 2,
         "cpuCount": 8,
         "flags": ["NOTIFY", "ALWAYS_SYNCHRONIZE"],
         "executionStatus": None,
-        "templateVersion": "v13",
+        "templateVersion": "v13" + _LONG,
         "error": "NONE",
-        "module": "solver",
-        "flow": "solve",
-        "queue": "default",
+        "module": "solver" + _LONG,
+        "flow": "solve" + _LONG,
+        "queue": "default" + _LONG,
         "studyId": STUDY_ID,
         "stage": 3,
-        "batch": "batch-a",
+        "batch": "batch-a" + _LONG,
     }
 
 
@@ -285,54 +279,26 @@ def test_get_uses_safe_fixed_selection_and_returns_typed_detail() -> None:
     assert detail == RunDetail(
         run_id=RUN_ID,
         namespace_id="101",
-        name="Baseline",
+        name="Baseline" + _LONG,
         state=RunState.RUNNING,
         run_type=RunType.REGULAR,
         created_at=datetime.fromisoformat(CREATED_AT).replace(tzinfo=timezone.utc),
         updated_at=datetime.fromisoformat(UPDATED_AT).replace(tzinfo=timezone.utc),
         run_internal_id=17,
-        machine_type_id="local",
+        machine_type_id="local" + _LONG,
         node_count=2,
         cpu_count=8,
         flags=(RunFlag.NOTIFY, RunFlag.ALWAYS_SYNCHRONIZE),
         execution_status=None,
-        template_version="v13",
+        template_version="v13" + _LONG,
         error=RunError.NONE,
-        module="solver",
-        flow="solve",
-        queue="default",
+        module="solver" + _LONG,
+        flow="solve" + _LONG,
+        queue="default" + _LONG,
         study_id=STUDY_ID,
         stage=3,
-        batch="batch-a",
+        batch="batch-a" + _LONG,
     )
-
-
-def test_get_accepts_server_unbounded_metadata_strings() -> None:
-    metadata = "x" * 2048
-    response = {
-        **_run_detail(),
-        "name": metadata,
-        "machineTypeId": metadata,
-        "templateVersion": metadata,
-        "module": metadata,
-        "flow": metadata,
-        "queue": metadata,
-        "batch": metadata,
-    }
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=_single_response(response), request=request)
-
-    with _client(httpx.MockTransport(handler)) as client:
-        detail = client.runs.get(run_id=RUN_ID)
-
-    assert detail.name == metadata
-    assert detail.machine_type_id == metadata
-    assert detail.template_version == metadata
-    assert detail.module == metadata
-    assert detail.flow == metadata
-    assert detail.queue == metadata
-    assert detail.batch == metadata
 
 
 def test_status_uses_a_distinct_minimal_operation() -> None:
@@ -351,6 +317,7 @@ def test_status_uses_a_distinct_minimal_operation() -> None:
     with _client(httpx.MockTransport(handler)) as client:
         status = client.runs.status(run_id=RUN_ID)
 
+    assert status.updated_at.tzinfo is timezone.utc
     assert status == RunStatus(
         run_id=RUN_ID,
         state=RunState.RUNNING,
@@ -365,6 +332,7 @@ def test_terminal_execution_status_is_preserved_separately_from_state() -> None:
     response = _run_status()
     response.update(
         {
+            "updatedAt": "2026-08-11T12:11:12.456+02:00",
             "state": "SYNCHRONIZING",
             "executionStatus": "FINISHED",
             "error": None,
@@ -381,38 +349,7 @@ def test_terminal_execution_status_is_preserved_separately_from_state() -> None:
     assert status.state is RunState.SYNCHRONIZING
     assert status.execution_status is RunExecutionStatus.FINISHED
     assert status.flags == ()
-
-
-@pytest.mark.parametrize(
-    ("timestamp", "expected"),
-    [
-        (
-            "2026-08-11T10:11:12.456",
-            datetime(2026, 8, 11, 10, 11, 12, 456000, tzinfo=timezone.utc),
-        ),
-        (
-            "2026-08-11T10:11:12.456Z",
-            datetime(2026, 8, 11, 10, 11, 12, 456000, tzinfo=timezone.utc),
-        ),
-        (
-            "2026-08-11T12:11:12.456+02:00",
-            datetime(2026, 8, 11, 10, 11, 12, 456000, tzinfo=timezone.utc),
-        ),
-    ],
-)
-def test_status_normalizes_server_timestamps_to_aware_utc(
-    timestamp: str,
-    expected: datetime,
-) -> None:
-    response = {**_run_status(), "updatedAt": timestamp}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=_single_response(response), request=request)
-
-    with _client(httpx.MockTransport(handler)) as client:
-        status = client.runs.status(run_id=RUN_ID)
-
-    assert status.updated_at == expected
+    assert status.updated_at == datetime.fromisoformat(UPDATED_AT).replace(tzinfo=timezone.utc)
     assert status.updated_at.tzinfo is timezone.utc
 
 

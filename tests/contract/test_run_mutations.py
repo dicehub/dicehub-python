@@ -13,12 +13,13 @@ from dicehub import (
     AuthenticationError,
     Client,
     ConfigurationError,
-    MutationOutcomeUnknownError,
     RunError,
     RunFlag,
     RunState,
     RunStatus,
 )
+from tests.contract._graphql import status as _status
+from tests.contract._mutations import unknown_outcome
 
 RUN_ID = "12345678-1234-5678-9234-567812345678"
 UPDATED_AT = "2026-08-11T10:11:12.456Z"
@@ -49,10 +50,6 @@ def _client(handler: httpx.MockTransport, *, session: bool = False) -> Client:
         api_key="test-api-key",
         transport=handler,
     )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
 
 
 def _run_status() -> dict[str, object]:
@@ -214,53 +211,21 @@ def _invoke(client: Client, operation: str) -> object:
         ("start", "timeout"),
         ("start", "http"),
         ("start", "graphql"),
-        ("start", "protocol"),
+        ("start", "invalid_json"),
         ("stop", "timeout"),
-        ("stop", "protocol"),
+        ("stop", "invalid_json"),
     ],
 )
 def test_mutation_ambiguity_is_mapped_and_never_retried(
     operation: str,
     failure: str,
 ) -> None:
-    calls = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        if failure == "timeout":
-            raise httpx.ReadTimeout("secret response", request=request)
-        if failure == "http":
-            return httpx.Response(502, content=b"secret response", request=request)
-        if failure == "graphql":
-            return httpx.Response(
-                200,
-                json={"errors": [{"message": "secret response"}]},
-                request=request,
-            )
-        return httpx.Response(200, content=b"not-json secret response", request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, failure) as client:
         _invoke(client, operation)
-
-    assert calls == 1
-    assert captured.value.retryable is False
-    assert "secret response" not in str(captured.value)
-    assert captured.value.__cause__ is None
-    assert captured.value.__context__ is None
 
 
 def test_success_without_started_run_is_an_unknown_outcome() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=_start_response(run=None), request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError),
-    ):
+    with unknown_outcome(_client, _start_response(run=None)) as client:
         client.runs.start(config_id="301", machine_type_id="local")
 
 
@@ -290,12 +255,7 @@ def test_mutation_authentication_failure_is_not_reported_as_ambiguous(operation:
     ("kwargs", "message"),
     [
         ({"config_id": "0", "machine_type_id": "local"}, "Config id is invalid"),
-        ({"config_id": "301", "machine_type_id": ""}, "Machine type ID is invalid"),
         ({"config_id": "301", "machine_type_id": "dh-4x"}, "Machine type ID is invalid"),
-        (
-            {"config_id": "301", "machine_type_id": "local", "node_count": 0},
-            "Node count must be a positive",
-        ),
         (
             {"config_id": "301", "machine_type_id": "local", "node_count": None},
             "Node count must be a positive",

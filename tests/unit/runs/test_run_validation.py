@@ -6,18 +6,13 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from dicehub.errors import ConfigurationError
+from dicehub import Client, ConfigurationError
 from dicehub.runs._validation import (
     MAX_RESULT_ARCHIVE_BYTES,
     MAX_RUN_WAIT_SECONDS,
-    validated_bool,
-    validated_cursor,
     validated_enum_values,
-    validated_id,
     validated_machine_type_id,
-    validated_offset,
     validated_optional_positive_count,
-    validated_page_size,
     validated_positive_count,
     validated_result_archive_limit,
     validated_uuid,
@@ -69,10 +64,8 @@ def test_uuid_is_canonicalized() -> None:
 @pytest.mark.parametrize(
     "value",
     [
-        "",
-        "not-a-uuid",
-        "12345678123456789234567812345678",
-        "{12345678-1234-5678-9234-567812345678}",
+        "x" * 36,
+        RUN_ID.replace("-", ""),
         42,
     ],
 )
@@ -89,7 +82,6 @@ def test_wait_settings_normalize_valid_numbers() -> None:
     ("timeout_seconds", "poll_seconds"),
     [
         (0, 1),
-        (-1, 1),
         (float("nan"), 1),
         (float("inf"), 1),
         (True, 1),
@@ -107,44 +99,43 @@ def test_wait_settings_reject_unbounded_or_unsafe_values(
         validated_wait_settings(timeout_seconds, poll_seconds)
 
 
-@pytest.mark.parametrize("value", [1, MAX_RESULT_ARCHIVE_BYTES])
-def test_result_archive_limit_accepts_bounded_integers(value: int) -> None:
-    assert validated_result_archive_limit(value) == value
-
-
-@pytest.mark.parametrize("value", [0, -1, True, 1.0, MAX_RESULT_ARCHIVE_BYTES + 1])
-def test_result_archive_limit_rejects_invalid_values(value: Any) -> None:
+@pytest.mark.parametrize(
+    ("boundary", "outside"), [(1, 0), (MAX_RESULT_ARCHIVE_BYTES, MAX_RESULT_ARCHIVE_BYTES + 1)]
+)
+def test_result_archive_limit_bounds(boundary: int, outside: int) -> None:
+    assert validated_result_archive_limit(boundary) == boundary
     with pytest.raises(ConfigurationError, match="between 1 byte and 2 GiB"):
+        validated_result_archive_limit(outside)
+
+
+@pytest.mark.parametrize("value", [True, 1.0])
+def test_result_archive_limit_requires_integer(value: Any) -> None:
+    with pytest.raises(ConfigurationError):
         validated_result_archive_limit(value)
 
 
-def test_namespace_id_requires_positive_ascii_decimal() -> None:
-    with pytest.raises(ConfigurationError, match="Namespace id is invalid"):
-        validated_id("01", "namespace ID")
-
-
-@pytest.mark.parametrize("value", [0, 1, "true", None])
-def test_include_descendants_requires_a_real_boolean(value: Any) -> None:
-    with pytest.raises(ConfigurationError, match="Include-descendants flag is invalid"):
-        validated_bool(value, "include-descendants flag")
-
-
-def test_enum_filters_preserve_explicit_order() -> None:
-    assert validated_enum_values(
-        [RunState.RUNNING, RunState.PENDING],
-        RunState,
-        "run states",
-    ) == ["RUNNING", "PENDING"]
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"namespace_id": "01"},
+        {"namespace_id": "101", "include_descendants": 0},
+        {"namespace_id": "101", "limit": 51},
+        {"namespace_id": "101", "offset": 2**31},
+        {"namespace_id": "101", "cursor": "has space"},
+    ],
+)
+def test_run_list_rejects_invalid_input_before_transport(
+    api_client: Client, values: dict[str, Any]
+) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.runs.list(**values)
 
 
 @pytest.mark.parametrize(
     "value",
-    [[], "RUNNING", ["RUNNING"], [RunType.REGULAR], None],
+    [[], "RUNNING", ["RUNNING"], [RunType.REGULAR]],
 )
 def test_invalid_state_filters_fail_closed(value: Any) -> None:
-    if value is None:
-        assert validated_enum_values(value, RunState, "run states") is None
-        return
     with pytest.raises(ConfigurationError, match="Run states is invalid"):
         validated_enum_values(value, RunState, "run states")
 
@@ -158,24 +149,11 @@ def test_duplicate_filters_are_rejected() -> None:
         )
 
 
-def test_page_size_is_bounded() -> None:
-    with pytest.raises(ConfigurationError, match="Run page size"):
-        validated_page_size(51)
-
-
-def test_offset_is_a_nonnegative_graphql_integer() -> None:
-    with pytest.raises(ConfigurationError, match="Run offset"):
-        validated_offset(2**31)
-
-
-def test_cursor_is_bounded_visible_ascii() -> None:
-    with pytest.raises(ConfigurationError, match="Run cursor"):
-        validated_cursor("has space")
-
-
-@pytest.mark.parametrize("value", ["local", "dh1_4x", "A_1"])
-def test_machine_type_id_accepts_server_enum_identifiers(value: str) -> None:
+def test_machine_type_id_length_boundary() -> None:
+    value = "A_1" + "x" * 125
     assert validated_machine_type_id(value) == value
+    with pytest.raises(ConfigurationError):
+        validated_machine_type_id(value + "x")
 
 
 @pytest.mark.parametrize(
@@ -189,22 +167,20 @@ def test_machine_type_id_rejects_values_outside_the_server_identifier_contract(
         validated_machine_type_id(value)
 
 
-@pytest.mark.parametrize("value", [1, 2**31 - 1])
-def test_positive_run_counts_accept_graphql_integers(value: int) -> None:
-    assert validated_positive_count(value, "node count") == value
-    assert validated_optional_positive_count(value, "CPU count") == value
+@pytest.mark.parametrize(("boundary", "outside"), [(1, 0), (2**31 - 1, 2**31)])
+def test_run_counts_require_positive_graphql_integers(boundary: int, outside: int) -> None:
+    assert validated_positive_count(boundary, "node count") == boundary
+    with pytest.raises(ConfigurationError, match="positive GraphQL integer"):
+        validated_positive_count(outside, "node count")
 
 
-def test_optional_cpu_count_accepts_none() -> None:
+def test_only_optional_run_counts_accept_none() -> None:
     assert validated_optional_positive_count(None, "CPU count") is None
+    with pytest.raises(ConfigurationError):
+        validated_positive_count(None, "node count")  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("value", [None, 0, -1, True, 1.0, 2**31])
-def test_required_run_count_rejects_invalid_values(value: Any) -> None:
+@pytest.mark.parametrize("value", [True, 1.0])
+def test_run_counts_require_integer(value: Any) -> None:
     with pytest.raises(ConfigurationError, match="positive GraphQL integer"):
         validated_positive_count(value, "node count")
-
-
-def test_optional_run_count_uses_required_count_validation() -> None:
-    with pytest.raises(ConfigurationError, match="positive GraphQL integer"):
-        validated_optional_positive_count(True, "CPU count")

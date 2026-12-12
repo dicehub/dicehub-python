@@ -104,21 +104,6 @@ def _compressed_blocks_payload(raw_blocks: tuple[bytes, ...]) -> str:
     return base64.b64encode(header).decode() + base64.b64encode(b"".join(compressed)).decode()
 
 
-def test_imported_geometry_yaml_requires_renderable_collection_and_bounds() -> None:
-    validate_imported_geometry_yaml(GEOMETRY_YAML)
-
-
-def test_refinement_update_changes_only_the_two_reviewed_values() -> None:
-    refined = refine_imported_geometry(GEOMETRY_YAML)
-
-    expected = GEOMETRY_YAML.replace("      - [0, 0]\n", "      - [0, 1]\n").replace(
-        "  level: [0, 0]\n",
-        "  level: [1, 1]\n",
-    )
-    assert refined == expected
-    validate_refined_geometry_yaml(refined)
-
-
 @pytest.mark.parametrize(
     "content",
     [
@@ -170,10 +155,6 @@ def test_imported_geometry_yaml_rejects_scalar_document_and_duplicate_impostors(
 ) -> None:
     with pytest.raises(ControlledCubeError, match="geometry YAML"):
         validate_imported_geometry_yaml(content)
-
-
-def test_cube_vtp_requires_exact_polydata_piece_and_inline_payloads() -> None:
-    validate_cube_vtp(VALID_CUBE_VTP)
 
 
 @pytest.mark.parametrize(
@@ -474,4 +455,7 @@ def test_workflow_persists_and_verifies_refinement_update() -> None:
     )
 
     assert configs.calls == [("set", GEOMETRY_YAML_PATH), ("get", GEOMETRY_YAML_PATH)]
+    assert configs.content == GEOMETRY_YAML.replace("      - [0, 0]\n", "      - [0, 1]\n").replace(
+        "  level: [0, 0]\n", "  level: [1, 1]\n"
+    )
     validate_refined_geometry_yaml(configs.content)

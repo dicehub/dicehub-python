@@ -55,12 +55,14 @@ runtime checks even when their signatures match.
 
 Public export identities and enum values are checked by source tests. The installed-wheel check
 owns package isolation, installed version, typing marker, public domain imports, and CLI registration.
-Its command table replaces repeated wheel `--help` calls in CI. Frozen executable checks remain
-separate because bundling can fail independently of wheel installation.
+Check the installed command table in memory and launch one installed command for real. The frozen
+executable has separate checks for root, group and command help because bundling can fail independently.
 
-One unit test checks registered options across the complete CLI command tree for credential and URL
-flags. Representative group and command `--help` tests check rendering. Keep argument rejection and
-credential redaction tests for commands that handle them.
+CLI unit tests reuse the registered dicehub command tree. Each invocation gets a new parser context.
+Keep command definitions unchanged during a test. Use a separate Typer app for custom parser tests.
+Check all registered options for credential and URL flags. Parse every example against its command.
+Render representative help pages at each depth. Test the output format on one diagnostic and keep
+separate cases for output detection, argument rejection and credential redaction.
 
 The shared status mapper has focused tests for success, missing errors, authentication errors, and
 redaction. Contract tests keep one failed-status case for each endpoint. For mutations, test all
