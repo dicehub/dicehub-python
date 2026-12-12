@@ -127,6 +127,20 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("run", "start"): ("dicehub run start 42 --machine-type dh1_4x --nodes 1 --yes",),
     ("run", "stop"): ("dicehub run stop 12345678-1234-5678-9234-567812345678 --yes",),
+    ("study", "start"): (
+        "dicehub study start --config-id 42 --stage meshing --machine-type-id dh1_4x --yes",
+    ),
+    ("study", "list"): ("dicehub study list --config-id 42",),
+    ("study", "get"): ("dicehub study get 12345678-1234-5678-9234-567812345678 --config-id 42",),
+    ("study", "status"): (
+        "dicehub study status 12345678-1234-5678-9234-567812345678 --config-id 42",
+    ),
+    ("study", "wait"): (
+        "dicehub study wait 12345678-1234-5678-9234-567812345678 --config-id 42 --timeout 900",
+    ),
+    ("study", "stop"): (
+        "dicehub study stop 12345678-1234-5678-9234-567812345678 --config-id 42 --yes",
+    ),
     ("template", "list"): (
         "dicehub template list",
         "dicehub template list --type APP_TEMPLATE --tag openfoam",

@@ -203,6 +203,9 @@ def test_ls_execution_matches_list(path: tuple[str, ...], monkeypatch: pytest.Mo
             projects=(),
             resources=(),
             runs=(),
+            studies=(),
+            limit=20,
+            has_more=False,
             templates=(),
             offset=0,
             count=0,
@@ -210,7 +213,7 @@ def test_ls_execution_matches_list(path: tuple[str, ...], monkeypatch: pytest.Mo
         )
 
     service = SimpleNamespace(list=list_records, list_content=list_records)
-    domain = "api_keys" if path[0] == "api-key" else path[0] + "s"
+    domain = {"api-key": "api_keys", "study": "studies"}.get(path[0], path[0] + "s")
     client = cast(Client, SimpleNamespace(**{domain: service}))
 
     def run_fake(action: Callable[[Client], object], output: object, **kwargs: object) -> object:

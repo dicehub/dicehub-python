@@ -12,7 +12,13 @@ from typer.core import TyperGroup
 
 from dicehub._core.defaults import DEFAULT_BASE_URL, DEFAULT_SESSION_BASE_URL
 from dicehub.cli._examples import EXAMPLES
-from dicehub.cli._usage import UsageCommand, unknown_command, usage_errors, usage_output
+from dicehub.cli._usage import (
+    UsageCommand,
+    command_name,
+    unknown_command,
+    usage_errors,
+    usage_output,
+)
 
 _ENVIRONMENT = (
     "\b\nEnvironment:\n"
@@ -31,8 +37,8 @@ class HelpGroup(TyperGroup):
     def resolve_command(
         self, ctx: Context, args: list[str]
     ) -> tuple[str | None, Command | None, list[str]]:
-        if args and args[0] == "ls" and "list" in self.commands:
-            args = ["list", *args[1:]]
+        if args:
+            args = [command_name(self, args[0]), *args[1:]]
         # Typer may consume args before it fails, so keep the word for suggestions.
         word = args[0] if args else ""
         try:

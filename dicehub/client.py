@@ -22,6 +22,7 @@ from dicehub.projects.service import ProjectsService
 from dicehub.resources.service import ResourcesService
 from dicehub.runs.service import RunsService
 from dicehub.storage.service import StorageService
+from dicehub.studies.service import StudiesService
 from dicehub.teams.service import TeamsService
 from dicehub.templates.service import TemplatesService
 from dicehub.users.service import UsersService
@@ -87,6 +88,7 @@ class Client:
             self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
         )
         self.storage = StorageService(self._graphql)
+        self.studies = StudiesService(self._graphql, enabled=api_protocol == "graphql")
         self.teams = TeamsService(
             self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
         )

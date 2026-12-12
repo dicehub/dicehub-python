@@ -33,6 +33,7 @@ CLI for automation.
 - [Projects](projects.md)
 - [Membership selectors](memberships.md)
 - [Runs](runs.md)
+- [Studies](studies.md)
 - [API-key project creation example](../examples/create_project_with_api_key.py)
 - [API-key project update example](../examples/update_project_with_api_key.py)
 - [API-key project deletion example](../examples/delete_project_with_api_key.py)

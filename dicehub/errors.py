@@ -101,6 +101,10 @@ class APIError(DiceHubError):
         return payload
 
 
+class StudyRequiredError(APIError):
+    code = "STUDY_REQUIRED"
+
+
 class ProtocolError(DiceHubError):
     code = "PROTOCOL_ERROR"
     exit_code = 1

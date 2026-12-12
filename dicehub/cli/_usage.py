@@ -82,6 +82,15 @@ def _command_path(ctx: Context) -> str:
     return " ".join(("dicehub", *reversed(names)))
 
 
+def command_name(group: TyperGroup, word: str) -> str:
+    """Resolve aliases only where the corresponding command exists."""
+    if word == "ls" and "list" in group.commands:
+        return "list"
+    if word == "studies" and "study" in group.commands:
+        return "study"
+    return word
+
+
 def usage_output(command: Command, args: Sequence[str]) -> OutputFormat:
     """Find an explicit output flag even if parsing fails before it is reached."""
     output = OutputFormat.TEXT
@@ -112,9 +121,7 @@ def usage_output(command: Command, args: Sequence[str]) -> OutputFormat:
                 index += max(0, option.nargs - bool(separator))
             continue
         if isinstance(command, TyperGroup):
-            if word == "ls" and "list" in command.commands:
-                word = "list"
-            command = command.commands.get(word, command)
+            command = command.commands.get(command_name(command, word), command)
     return output
 
 

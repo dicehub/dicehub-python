@@ -13,6 +13,7 @@ from dicehub.projects import AsyncProjectsService, ProjectsService
 from dicehub.resources import AsyncResourcesService, ResourcesService
 from dicehub.runs import AsyncRunsService, RunsService
 from dicehub.storage import AsyncStorageService, StorageService
+from dicehub.studies import AsyncStudiesService, StudiesService
 from dicehub.teams import AsyncTeamsService, TeamsService
 from dicehub.templates import AsyncTemplatesService, TemplatesService
 from dicehub.users import AsyncUsersService, UsersService
@@ -27,6 +28,7 @@ _SERVICE_PAIRS = (
     (ResourcesService, AsyncResourcesService),
     (RunsService, AsyncRunsService),
     (StorageService, AsyncStorageService),
+    (StudiesService, AsyncStudiesService),
     (TeamsService, AsyncTeamsService),
     (TemplatesService, AsyncTemplatesService),
     (UsersService, AsyncUsersService),

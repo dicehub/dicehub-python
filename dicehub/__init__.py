@@ -47,6 +47,7 @@ from dicehub.errors import (
     RunFailedError,
     RunTimeoutError,
     SelectorResolutionError,
+    StudyRequiredError,
     TransportError,
 )
 from dicehub.groups import (
@@ -96,6 +97,14 @@ from dicehub.runs import (
     RunType,
 )
 from dicehub.storage import DownloadReceipt, UploadReceipt
+from dicehub.studies import (
+    Study,
+    StudyFailedError,
+    StudyPage,
+    StudyRun,
+    StudyState,
+    StudyTimeoutError,
+)
 from dicehub.teams import Team
 from dicehub.templates import (
     Template,
@@ -193,6 +202,13 @@ __all__ = [
     "RunType",
     "SelectorResolutionError",
     "SortOrder",
+    "Study",
+    "StudyFailedError",
+    "StudyPage",
+    "StudyRequiredError",
+    "StudyRun",
+    "StudyState",
+    "StudyTimeoutError",
     "Team",
     "Template",
     "TemplateOrderField",
