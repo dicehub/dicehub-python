@@ -43,6 +43,7 @@ CLI for automation.
 - [Template discovery example](../examples/list_templates.py)
 - [Configuration discovery example](../examples/list_configs.py)
 - [Run discovery example](../examples/list_runs.py)
+- [Saved log example](../examples/read_run_log.py)
 - [Machine type discovery example](../examples/list_machine_types.py)
 - [Run result download example](../examples/download_run_results.py)
 - [Run start example](../examples/start_run.py)

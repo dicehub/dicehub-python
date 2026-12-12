@@ -62,6 +62,9 @@ from dicehub.runs import (
     Run,
     RunDetail,
     RunFailedError,
+    RunLogContent,
+    RunLogEntry,
+    RunLogPage,
     RunPage,
     RunResultS3Credentials,
     RunState,
@@ -157,6 +160,9 @@ def test_editable_console_entry_point_and_public_exports() -> None:
     assert RunFailedError is dicehub.RunFailedError
     assert RunPage is dicehub.RunPage
     assert RunResultS3Credentials is dicehub.RunResultS3Credentials
+    assert RunLogContent is dicehub.RunLogContent
+    assert RunLogEntry is dicehub.RunLogEntry
+    assert RunLogPage is dicehub.RunLogPage
     assert RunState is dicehub.RunState
     assert RunStatus is dicehub.RunStatus
     assert RunTimeoutError is dicehub.RunTimeoutError

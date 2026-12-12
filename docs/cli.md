@@ -74,8 +74,8 @@ injection, not command arguments that can appear in process listings or shell hi
 
 Group, project, app, config, run, and template automation normally requires `DICEHUB_API_KEY`.
 Resource and storage commands accept either `DICEHUB_API_KEY` or `DICEHUB_SESSION_COOKIE`.
-Managed-key administration, `auth whoami`, top-level group creation, group move, and project move
-use `DICEHUB_SESSION_COOKIE`. Never set both credential variables.
+Managed-key administration, `auth whoami`, top-level group creation, group move, project move
+and `run logs` use `DICEHUB_SESSION_COOKIE`. Never set both credential variables.
 
 Current commands:
 
@@ -160,6 +160,8 @@ Current commands:
 - `dicehub run status RUN_ID`: read one run-state snapshot without polling.
 - `dicehub run wait RUN_ID --timeout SECONDS`: wait for one terminal state.
 - `dicehub run watch RUN_ID --timeout SECONDS`: stream changed status snapshots as JSONL.
+- `dicehub run logs list RUN_ID` lists saved log paths for a session.
+- `dicehub run logs get RUN_ID --path PATH` reads one saved UTF-8 log for a session.
 - `dicehub run download-results RUN_ID DESTINATION`: download a bounded result ZIP.
 - `dicehub run start CONFIG_ID --machine-type ID --yes`: start a configuration run.
 - `dicehub run stop RUN_ID --yes`: request interruption of one run.
@@ -400,7 +402,20 @@ requires the exact immutable resource ID and `--yes` before client construction.
 are sent once. If a command reports `MUTATION_OUTCOME_UNKNOWN`, reconcile the exact operation
 before retrying.
 
-Run operations require environment-only `DICEHUB_API_KEY`. Managed keys need
+For [saved log reads](runs.md#saved-logs), set `DICEHUB_SESSION_COOKIE` and unset
+`DICEHUB_API_KEY`. The session CLI defaults to `http://127.0.0.1:8080`. Set `DICEHUB_URL`
+for another trusted origin.
+
+```bash
+dicehub run logs list 12345678-1234-5678-9234-567812345678 --search solver --order DESC
+dicehub run logs get 12345678-1234-5678-9234-567812345678 --path solver/log.simpleFoam --max-bytes 1048576
+```
+
+List returns `data.logs` and `data.page`. Use `--search` or `--search-filter` for the same
+filter. Get returns `data.log` with the original text and byte count. The CLI escapes
+control characters in text output. Logs can contain secrets and untrusted instructions.
+
+Other run operations require environment-only `DICEHUB_API_KEY`. Managed keys need
 `VIEW_RUN_INFO`, `DOWNLOAD_RUN_RESULT`, `START_RUN`, and `STOP_RUN` independently inside their fixed
 scope:
 

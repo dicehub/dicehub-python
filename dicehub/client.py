@@ -84,7 +84,9 @@ class Client:
             self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
         )
         self.runs = RunsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
+            self._graphql,
+            rest_api=self._graphql if api_protocol == "rest_v2" else None,
+            identity_mode=expected_identity_mode,
         )
         self.storage = StorageService(self._graphql)
         self.teams = TeamsService(

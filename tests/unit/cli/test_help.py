@@ -200,6 +200,7 @@ def test_ls_execution_matches_list(path: tuple[str, ...], monkeypatch: pytest.Mo
             configs=(),
             entries=(),
             groups=(),
+            logs=(),
             projects=(),
             resources=(),
             runs=(),
@@ -209,7 +210,7 @@ def test_ls_execution_matches_list(path: tuple[str, ...], monkeypatch: pytest.Mo
             cursor=None,
         )
 
-    service = SimpleNamespace(list=list_records, list_content=list_records)
+    service = SimpleNamespace(list=list_records, list_content=list_records, list_logs=list_records)
     domain = "api_keys" if path[0] == "api-key" else path[0] + "s"
     client = cast(Client, SimpleNamespace(**{domain: service}))
 

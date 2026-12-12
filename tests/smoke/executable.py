@@ -21,6 +21,8 @@ COMMANDS = (
     ("run", "machine-types"),
     ("run", "wait"),
     ("run", "watch"),
+    ("run", "logs", "list"),
+    ("run", "logs", "get"),
     ("run", "start"),
     ("run", "stop"),
     ("run", "download-results"),

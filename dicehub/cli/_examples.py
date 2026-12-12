@@ -122,6 +122,12 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("run", "watch"): (
         "dicehub run watch 12345678-1234-5678-9234-567812345678 --timeout 3600 --output jsonl",
     ),
+    ("run", "logs", "list"): (
+        "dicehub run logs list 12345678-1234-5678-9234-567812345678 --search solver",
+    ),
+    ("run", "logs", "get"): (
+        "dicehub run logs get 12345678-1234-5678-9234-567812345678 --path solver/log.simpleFoam",
+    ),
     ("run", "download-results"): (
         "dicehub run download-results 12345678-1234-5678-9234-567812345678 ./results.zip",
     ),

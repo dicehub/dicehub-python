@@ -9,6 +9,12 @@ from typing import Any, BinaryIO, Literal, Protocol
 
 import httpx
 
+from dicehub._core.download import (
+    download_accept,
+    download_media_type,
+    validate_complete_range,
+    validate_download_type,
+)
 from dicehub._core.graphql import (
     _MAX_RESPONSE_BYTES,
     GraphQLResult,
@@ -66,6 +72,7 @@ class AsyncGraphQLExecutor(Protocol):
         max_bytes: int,
         content_label: str = "config file",
         expected_media_type: str | frozenset[str] | None = None,
+        require_complete: bool = False,
     ) -> int: ...
 
 
@@ -287,6 +294,7 @@ class AsyncGraphQLTransport:
         max_bytes: int,
         content_label: str = "config file",
         expected_media_type: str | frozenset[str] | None = None,
+        require_complete: bool = False,
     ) -> int:
         if self._closed:
             raise ConfigurationError("dicehub client is closed.")
@@ -298,30 +306,18 @@ class AsyncGraphQLTransport:
             async with self._client.stream(
                 "GET",
                 path,
-                headers={"Accept": "application/octet-stream, application/json"},
+                headers={"Accept": download_accept(expected_media_type, require_complete)},
             ) as response:
                 _raise_for_http_status(response)
                 _require_identity_encoding(response)
-                media_type = response.headers.get("content-type", "").split(";", 1)[0]
-                if media_type.strip().lower() == "application/json":
+                media_type = download_media_type(response, require_complete)
+                if media_type == "application/json":
                     payload = _decoded_object(await _read_limited(response), "REST")
                     _raise_for_rest_status(payload)
                     raise ProtocolError(
                         f"dicehub returned JSON instead of {content_label} content."
                     )
-                normalized_media_type = media_type.strip().lower()
-                allowed_media_types = (
-                    frozenset({expected_media_type})
-                    if isinstance(expected_media_type, str)
-                    else expected_media_type
-                )
-                if (
-                    allowed_media_types is not None
-                    and normalized_media_type not in allowed_media_types
-                ):
-                    raise ProtocolError(
-                        f"dicehub returned an invalid {content_label} content type."
-                    )
+                validate_download_type(media_type, expected_media_type, content_label)
                 declared_length = _optional_content_length(response)
                 if declared_length is not None and declared_length > max_bytes:
                     raise ProtocolError(
@@ -344,6 +340,8 @@ class AsyncGraphQLTransport:
                     raise ProtocolError(
                         f"dicehub returned an inconsistent {content_label} content length."
                     )
+                if require_complete:
+                    validate_complete_range(response, downloaded)
         except httpx.TimeoutException:
             mapped_error = TransportError("The request to dicehub timed out.")
         except httpx.DecodingError:
