@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.11.1 - 2026-12-14
+
+- Reduce test setup time by sharing CLI command registration and reusing mock clients for
+  field validation. Each invalid field still has a separate failure report.
+- Strengthen checks for credential leaks, command registration and validation limits.
+  The SDK and CLI behavior is unchanged from 0.11.0.
+
 ## 0.11.0 - 2026-11-15
 
 - Make CLI usage errors short, omit input values, and support JSON with code `USAGE_ERROR`.
