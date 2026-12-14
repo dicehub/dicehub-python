@@ -3,26 +3,15 @@ from __future__ import annotations
 import pytest
 
 from dicehub import Client, ConfigurationError
+from tests.unit._validation import SORTABLE_FIELDS, reject_fields
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"user_id": "01"},
-        {"parent_id": "group"},
-        {"search_filter": "bad\nfilter"},
-        {"offset": 2**53},
-        {"limit": 51},
-        {"cursor": "bad cursor"},
-        {"order_by": "name"},
-        {"order": "ASC"},
-    ],
-)
 def test_list_validates_inputs_before_transport(
-    api_client: Client, kwargs: dict[str, object]
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.groups.list(**kwargs)  # type: ignore[arg-type]
+    reject_fields(
+        subtests, api_client.groups.list, {**SORTABLE_FIELDS, "user_id": "01", "parent_id": "group"}
+    )
 
 
 def test_get_validates_group_id_before_transport(api_client: Client) -> None:
@@ -40,20 +29,25 @@ def test_update_requires_at_least_one_change_before_transport(api_client: Client
         api_client.groups.update(group_id="73")
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"group_id": "01", "name": "Updated group"},
-        {"group_id": "73", "name": ""},
-        {"group_id": "73", "slug": "ab"},
-        {"group_id": "73", "slug": "a" * 129},
-        {"group_id": "73", "slug": "gr\N{LATIN SMALL LETTER U WITH DIAERESIS}ppe"},
-        {"group_id": "73", "description": "bad\0description"},
-        {"group_id": "73", "visibility": "PUBLIC"},
-    ],
-)
 def test_update_validates_inputs_before_transport(
-    api_client: Client, kwargs: dict[str, object]
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
+    with pytest.raises(ConfigurationError, match="Group id is invalid"):
+        api_client.groups.update(group_id="01", name="Updated group")
+    reject_fields(
+        subtests,
+        api_client.groups.update,
+        {
+            "name": "",
+            "slug": "gr\N{LATIN SMALL LETTER U WITH DIAERESIS}ppe",
+            "description": "bad\0description",
+            "visibility": "PUBLIC",
+        },
+        group_id="73",
+    )
+
+
+@pytest.mark.parametrize("slug", ["ab", "a" * 129])
+def test_update_rejects_invalid_slug_length(api_client: Client, slug: str) -> None:
     with pytest.raises(ConfigurationError):
-        api_client.groups.update(**kwargs)  # type: ignore[arg-type]
+        api_client.groups.update(group_id="73", slug=slug)

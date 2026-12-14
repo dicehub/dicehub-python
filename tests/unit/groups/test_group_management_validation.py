@@ -7,22 +7,24 @@ import pytest
 
 from dicehub import Client, ConfigurationError
 from dicehub.groups._validation import MAX_GROUP_AVATAR_BYTES
+from tests.unit._validation import reject_fields
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"name": "", "slug": "valid-slug"},
-        {"name": "Group", "slug": "bad slug"},
-        {"name": "Group", "slug": "valid-slug", "description": "bad\0description"},
-        {"name": "Group", "slug": "valid-slug", "visibility": "PRIVATE"},
-    ],
-)
 def test_top_level_create_validates_inputs_before_transport(
-    session_client: Client, kwargs: dict[str, object]
+    session_client: Client, subtests: pytest.Subtests
 ) -> None:
-    with pytest.raises(ConfigurationError):
-        session_client.groups.create(**kwargs)  # type: ignore[arg-type]
+    reject_fields(
+        subtests,
+        session_client.groups.create,
+        {
+            "name": "",
+            "slug": "bad slug",
+            "description": "bad\0description",
+            "visibility": "PRIVATE",
+        },
+        name="Group",
+        slug="valid-slug",
+    )
 
 
 def test_subgroup_create_validates_parent_id_before_transport(api_client: Client) -> None:
@@ -74,23 +76,23 @@ def test_avatar_rejects_a_stream_chunk_larger_than_requested(api_client: Client)
         )
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"group_id": "01"},
-        {"group_id": "73", "include_inherited": 1},
-        {"group_id": "73", "deduplicate": "false"},
-        {"group_id": "73", "search_filter": "bad\nfilter"},
-        {"group_id": "73", "offset": True},
-        {"group_id": "73", "limit": 51},
-        {"group_id": "73", "cursor": "bad cursor"},
-    ],
-)
 def test_membership_list_validates_inputs_before_transport(
-    api_client: Client, kwargs: dict[str, object]
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.groups.list_user_members(**kwargs)  # type: ignore[arg-type]
+    reject_fields(
+        subtests,
+        api_client.groups.list_user_members,
+        {
+            "group_id": "01",
+            "include_inherited": 1,
+            "deduplicate": "false",
+            "search_filter": "bad\nfilter",
+            "offset": True,
+            "limit": 51,
+            "cursor": "bad cursor",
+        },
+        group_id="73",
+    )
 
 
 def test_member_update_requires_a_change_before_transport(api_client: Client) -> None:
@@ -98,22 +100,14 @@ def test_member_update_requires_a_change_before_transport(api_client: Client) ->
         api_client.groups.update_member(group_id="73", member_id="7")
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"group_id": "0", "member_id": "7", "role_id": "3"},
-        {"group_id": "73", "member_id": "member", "role_id": "3"},
-        {"group_id": "73", "member_id": "7", "role_id": "01"},
-        {
-            "group_id": "73",
-            "member_id": "7",
-            "role_id": "3",
-            "visibility": "PUBLIC",
-        },
-    ],
-)
 def test_member_add_validates_inputs_before_transport(
-    api_client: Client, kwargs: dict[str, object]
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.groups.add_member(**kwargs)  # type: ignore[arg-type]
+    reject_fields(
+        subtests,
+        api_client.groups.add_member,
+        {"group_id": "0", "member_id": "member", "role_id": "01", "visibility": "PUBLIC"},
+        group_id="73",
+        member_id="7",
+        role_id="3",
+    )

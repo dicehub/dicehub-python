@@ -240,16 +240,6 @@ def test_root_option_reparse_preserves_end_of_options() -> None:
     )
 
 
-@pytest.mark.parametrize("arguments", [[], ["project"], ["project", "members"]])
-def test_no_args_is_help_is_unchanged(arguments: list[str]) -> None:
-    help_result = runner.invoke(app, [*arguments, "--help"], prog_name="dicehub")
-    result = runner.invoke(app, arguments, prog_name="dicehub")
-    assert help_result.exit_code == 0
-    assert result.exit_code == 2
-    assert result.stdout == ""
-    assert result.stderr == help_result.stdout
-
-
 def _foreign_option(ctx: Context) -> Parameter:
     group = ctx.parent.command if ctx.parent is not None else None
     assert isinstance(group, TyperGroup)

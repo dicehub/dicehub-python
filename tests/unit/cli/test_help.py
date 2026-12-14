@@ -145,14 +145,29 @@ def test_registered_examples_are_safe_and_parseable(
             _parse_example(registered_cli, line)
 
 
-@pytest.mark.parametrize("path", [(), ("project",), ("config", "content"), ("project", "get")])
-def test_help_command_matches_flag(path: tuple[str, ...], registered_cli: Command) -> None:
+@pytest.mark.parametrize(
+    ("path", "is_group"),
+    [
+        ((), True),
+        (("project",), True),
+        (("project", "members"), True),
+        (("config", "content"), True),
+        (("project", "get"), False),
+    ],
+)
+def test_help_matches_flag_and_empty_group_invocation(
+    path: tuple[str, ...], is_group: bool, registered_cli: Command
+) -> None:
     page = _help(path)
     result = runner.invoke(app, ["help", *path], prog_name="dicehub")
     assert result.exit_code == 0 and result.stderr == ""
     assert result.stdout == page
     command = dict(_walk(registered_cli))[path]
+    assert isinstance(command, TyperGroup) is is_group
     if isinstance(command, TyperGroup):
+        empty = runner.invoke(app, list(path), prog_name="dicehub")
+        assert empty.exit_code == 2 and empty.stdout == ""
+        assert empty.stderr == page
         rows = page.split("Commands:\n", 1)[1].split("\n\n", 1)[0].splitlines()
         descriptions = dict(line.split(maxsplit=1) for line in rows)
         assert {"help", "ls"}.isdisjoint(descriptions)

@@ -113,6 +113,9 @@ def _compressed_blocks_payload(raw_blocks: tuple[bytes, ...]) -> str:
     ],
 )
 def test_refinement_update_rejects_unexpected_or_duplicate_source_values(content: str) -> None:
+    # The replacement step also checks levels and could mask an import validation error.
+    with pytest.raises(ControlledCubeError, match="geometry YAML"):
+        validate_imported_geometry_yaml(content)
     with pytest.raises(ControlledCubeError, match="geometry YAML"):
         refine_imported_geometry(content)
 
@@ -126,16 +129,7 @@ def test_refinement_update_rejects_unexpected_or_duplicate_source_values(content
         GEOMETRY_YAML.replace("xmin: 0.0", "xmin: -1.0"),
         GEOMETRY_YAML.replace("xmax: 1.0", "xmax: 0.0"),
         GEOMETRY_YAML.replace("zmax: 1.0", "zmax: nan"),
-    ],
-)
-def test_imported_geometry_yaml_rejects_non_renderable_or_invalid_output(content: str) -> None:
-    with pytest.raises(ControlledCubeError, match="geometry YAML"):
-        validate_imported_geometry_yaml(content)
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
+        # Literal, folded and continued plain scalars can contain a whole fake document.
         "wrapper: |\n" + "".join(f"  {line}\n" for line in GEOMETRY_YAML.splitlines()),
         "wrapper: >-\n" + "".join(f"  {line}\n" for line in GEOMETRY_YAML.splitlines()),
         "wrapper: continued\n" + "".join(f"  {line}\n" for line in GEOMETRY_YAML.splitlines()),
@@ -146,13 +140,10 @@ def test_imported_geometry_yaml_rejects_non_renderable_or_invalid_output(content
         GEOMETRY_YAML + "  type: triSurfaceMesh\n",
         GEOMETRY_YAML + '"cube.stl": {type: attacker}\n',
         GEOMETRY_YAML + "cube.stl: {type: attacker}\n",
-        GEOMETRY_YAML.replace("      - [0, 0]\n", "      - [0, 1]\n"),
         GEOMETRY_YAML.replace("      - [0, 0]\n", '      - [0, 0]\n"cube.stl": {}\n'),
     ],
 )
-def test_imported_geometry_yaml_rejects_scalar_document_and_duplicate_impostors(
-    content: str,
-) -> None:
+def test_imported_geometry_yaml_rejects_invalid_or_ambiguous_documents(content: str) -> None:
     with pytest.raises(ControlledCubeError, match="geometry YAML"):
         validate_imported_geometry_yaml(content)
 
@@ -265,57 +256,48 @@ def test_cube_vtp_rejects_header_bombs_and_wrong_decoded_arrays(content: bytes) 
         validate_cube_vtp(content)
 
 
-def test_cube_vtp_honors_default_uint32_header_type() -> None:
-    validate_cube_vtp(VALID_CUBE_VTP.replace(b' header_type="UInt32"', b""))
-
-
-def test_cube_vtp_decodes_multiple_full_compression_blocks() -> None:
+def test_cube_vtp_decodes_multiple_blocks_with_default_uint32_header() -> None:
     raw = struct.pack("<108f", *CUBE_POINT_VALUES)
     content = _replace_payload(
-        VALID_CUBE_VTP,
+        VALID_CUBE_VTP.replace(b' header_type="UInt32"', b""),
         "Points",
         _compressed_blocks_payload((raw[:216], raw[216:])),
     )
     validate_cube_vtp(content)
 
 
-def test_cube_vtp_accepts_float64_points_and_int32_indexes() -> None:
+@pytest.mark.parametrize(
+    ("byte_order", "header", "coordinates", "indices"),
+    [
+        ("LittleEndian", "UInt32", "Float64", "Int32"),
+        ("BigEndian", "UInt64", "Float32", "Int64"),
+    ],
+)
+def test_cube_vtp_numeric_encodings(
+    byte_order: str, header: str, coordinates: str, indices: str
+) -> None:
     root = ElementTree.fromstring(VALID_CUBE_VTP)
-    polys = root.find("./PolyData/Piece/Polys")
-    assert polys is not None
-    formats = {
-        "Points": ("Float64", "d", CUBE_POINT_VALUES),
-        "connectivity": ("Int32", "i", tuple(range(36))),
-        "offsets": ("Int32", "i", tuple(range(3, 37, 3))),
+    root.set("byte_order", byte_order)
+    root.set("header_type", header)
+    endian = "<" if byte_order == "LittleEndian" else ">"
+    codes = {
+        "UInt32": "I",
+        "UInt64": "Q",
+        "Float32": "f",
+        "Float64": "d",
+        "Int32": "i",
+        "Int64": "q",
     }
-    for array in root.iter("DataArray"):
-        name = array.attrib.get("Name")
-        if name not in formats or (name != "Points" and array not in polys):
-            continue
-        data_type, code, values = formats[name]
+    for section, name, data_type, values in (
+        ("Points", "Points", coordinates, CUBE_POINT_VALUES),
+        ("Polys", "connectivity", indices, tuple(range(36))),
+        ("Polys", "offsets", indices, tuple(range(3, 37, 3))),
+    ):
+        array = root.find(f"./PolyData/Piece/{section}/DataArray[@Name='{name}']")
+        assert array is not None
         array.set("type", data_type)
-        array.text = _compressed_payload(struct.pack(f"<{len(values)}{code}", *values))
-    validate_cube_vtp(ElementTree.tostring(root))
-
-
-def test_cube_vtp_honors_big_endian_uint64_encoding() -> None:
-    root = ElementTree.fromstring(VALID_CUBE_VTP)
-    root.set("byte_order", "BigEndian")
-    root.set("header_type", "UInt64")
-    formats = {
-        "Points": ("f", CUBE_POINT_VALUES),
-        "connectivity": ("q", tuple(range(36))),
-        "offsets": ("q", tuple(range(3, 37, 3))),
-    }
-    polys = root.find("./PolyData/Piece/Polys")
-    assert polys is not None
-    for array in root.iter("DataArray"):
-        name = array.attrib.get("Name")
-        if name not in formats or (name != "Points" and array not in polys):
-            continue
-        code, values = formats[name]
-        raw = struct.pack(f">{len(values)}{code}", *values)
-        array.text = _compressed_payload(raw, endian=">", header_code="Q")
+        raw = struct.pack(f"{endian}{len(values)}{codes[data_type]}", *values)
+        array.text = _compressed_payload(raw, endian=endian, header_code=codes[header])
     validate_cube_vtp(ElementTree.tostring(root))
 
 

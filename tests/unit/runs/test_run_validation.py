@@ -19,6 +19,7 @@ from dicehub.runs._validation import (
     validated_wait_settings,
 )
 from dicehub.runs.models import Run, RunState, RunType
+from tests.unit._validation import reject_fields
 
 RUN_ID = "12345678-1234-5678-9234-567812345678"
 
@@ -114,21 +115,21 @@ def test_result_archive_limit_requires_integer(value: Any) -> None:
         validated_result_archive_limit(value)
 
 
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"namespace_id": "01"},
-        {"namespace_id": "101", "include_descendants": 0},
-        {"namespace_id": "101", "limit": 51},
-        {"namespace_id": "101", "offset": 2**31},
-        {"namespace_id": "101", "cursor": "has space"},
-    ],
-)
 def test_run_list_rejects_invalid_input_before_transport(
-    api_client: Client, values: dict[str, Any]
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.runs.list(**values)
+    reject_fields(
+        subtests,
+        api_client.runs.list,
+        {
+            "namespace_id": "01",
+            "include_descendants": 0,
+            "limit": 51,
+            "offset": 2**31,
+            "cursor": "has space",
+        },
+        namespace_id="101",
+    )
 
 
 @pytest.mark.parametrize(

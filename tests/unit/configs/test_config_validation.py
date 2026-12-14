@@ -12,11 +12,13 @@ from dicehub import (
     ConfigValueUpdate,
 )
 from dicehub.configs._validation import validated_config_value_updates
+from tests.unit._validation import LIST_FIELDS, reject_fields
 
 
-def test_list_rejects_invalid_app_id(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.list(app_id="01")
+def test_list_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
+) -> None:
+    reject_fields(subtests, api_client.configs.list, {**LIST_FIELDS, "app_id": "01"}, app_id="101")
 
 
 def test_get_rejects_invalid_config_id(api_client: Client) -> None:
@@ -29,60 +31,38 @@ def test_delete_rejects_invalid_config_id(api_client: Client) -> None:
         api_client.configs.delete(config_id="01")
 
 
-def test_create_rejects_invalid_app_id(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.create(app_id="01")
-
-
-def test_create_rejects_invalid_source_config_id(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.create(app_id="101", source_config_id="01")
-
-
-def test_create_rejects_invalid_name(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.create(app_id="101", name="bad\nname")
-
-
-def test_create_rejects_nul_description(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.create(app_id="101", description="bad\0description")
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"search_filter": "bad\nfilter"},
-        {"offset": 2**53},
-        {"limit": 51},
-        {"cursor": "bad cursor"},
-    ],
-)
-def test_list_rejects_invalid_filters_and_pagination(
-    api_client: Client, values: dict[str, object]
+def test_create_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
+    reject_fields(
+        subtests,
+        api_client.configs.create,
+        {
+            "app_id": "01",
+            "source_config_id": "01",
+            "name": "bad\nname",
+            "description": "bad\0description",
+        },
+        app_id="101",
+    )
+
+
+def test_update_requires_a_change(api_client: Client) -> None:
     with pytest.raises(ConfigurationError):
-        api_client.configs.list(app_id="101", **values)  # type: ignore[arg-type]
+        api_client.configs.update(config_id="301")
 
 
-def test_list_rejects_untyped_sort_order(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.list(app_id="101", order="ASC")  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        {},
-        {"name": ""},
-        {"description": "bad\0description"},
-    ],
-)
-def test_update_rejects_missing_or_invalid_changes(
-    api_client: Client, values: dict[str, object]
+def test_update_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
 ) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.configs.update(config_id="301", **values)  # type: ignore[arg-type]
+    with pytest.raises(ConfigurationError, match="Config id is invalid"):
+        api_client.configs.update(config_id="01", name="Valid name")
+    reject_fields(
+        subtests,
+        api_client.configs.update,
+        {"name": "", "description": "bad\0description"},
+        config_id="301",
+    )
 
 
 @pytest.mark.parametrize(

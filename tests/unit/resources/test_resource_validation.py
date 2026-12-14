@@ -4,13 +4,26 @@ import pytest
 
 from dicehub import Client, ConfigurationError
 from dicehub.resources._validation import data_key
+from tests.unit._validation import LIST_FIELDS, reject_fields
 
 RESOURCE_ID = "12345678-1234-5678-9234-567812345678"
 
 
-def test_namespace_id_must_be_a_positive_decimal_id(api_client: Client) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.resources.list(namespace_id="01")
+def test_list_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
+) -> None:
+    reject_fields(
+        subtests,
+        api_client.resources.list,
+        {
+            **LIST_FIELDS,
+            "namespace_id": "01",
+            "resource_type": "FILE",
+            "recursive": 1,
+            "cursor": "bad\ncursor",
+        },
+        namespace_id="101",
+    )
 
 
 @pytest.mark.parametrize("resource_id", [RESOURCE_ID[:-1], RESOURCE_ID.replace("-", "")])
@@ -41,25 +54,6 @@ def test_resource_paths_reject_traversal_controls_and_overlong_input(
 
 def test_empty_listing_path_resolves_to_the_data_root() -> None:
     assert data_key("", allow_empty=True) == "data"
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"resource_type": "FILE"},
-        {"recursive": 1},
-        {"order": "ASC"},
-        {"offset": 2**53},
-        {"limit": 51},
-        {"cursor": "bad\ncursor"},
-    ],
-)
-def test_resource_list_rejects_untyped_filters_and_invalid_pagination(
-    api_client: Client,
-    values: dict[str, object],
-) -> None:
-    with pytest.raises(ConfigurationError):
-        api_client.resources.list(namespace_id="101", **values)  # type: ignore[arg-type]
 
 
 def test_text_write_rejects_oversized_or_invalid_utf8_content(api_client: Client) -> None:
