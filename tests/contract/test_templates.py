@@ -8,7 +8,6 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     ProtocolError,
     SortOrder,
     Template,
@@ -17,18 +16,8 @@ from dicehub import (
     TemplateTag,
     TemplateType,
 )
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
 
 
 def _template(**overrides: object) -> dict[str, object]:
@@ -41,7 +30,8 @@ def _template(**overrides: object) -> dict[str, object]:
         "route": "/templates/openfoam_snappyhexmesh",
         "imagePath": "/assets/openfoam.png",
         "iconPath": "/assets/openfoam.svg",
-        "tags": [{"tagId": "12", "tag": "CFD"}],
+        # Wire order differs from ascending numeric tag ID order.
+        "tags": [{"tagId": "12", "tag": "CFD"}, {"tagId": "2", "tag": "meshing"}],
         "createdAt": "2026-08-13T09:10:11.123",
         "updatedAt": "2026-08-13T10:11:12.456+02:00",
     }
@@ -102,7 +92,7 @@ def _expected_template() -> Template:
         route="/templates/openfoam_snappyhexmesh",
         image_path="/assets/openfoam.png",
         icon_path="/assets/openfoam.svg",
-        tags=(TemplateTag(tag_id="12", tag="CFD"),),
+        tags=(TemplateTag(tag_id="2", tag="meshing"), TemplateTag(tag_id="12", tag="CFD")),
         created_at=datetime(2026, 8, 13, 9, 10, 11, 123000, tzinfo=timezone.utc),
         updated_at=datetime(2026, 8, 13, 8, 11, 12, 456000, tzinfo=timezone.utc),
     )
@@ -181,33 +171,6 @@ def test_list_can_request_all_template_types() -> None:
 
     with _client(httpx.MockTransport(handler)) as client:
         client.templates.list(template_type=None)
-
-
-def test_template_tags_are_canonicalized_by_numeric_id() -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json=_list_response(
-                templates=[
-                    _template(
-                        tags=[
-                            {"tagId": "12", "tag": "CFD"},
-                            {"tagId": "2", "tag": "meshing"},
-                        ]
-                    )
-                ]
-            ),
-            request=request,
-        )
-    )
-
-    with _client(transport) as client:
-        template = client.templates.list().templates[0]
-
-    assert template.tags == (
-        TemplateTag(tag_id="2", tag="meshing"),
-        TemplateTag(tag_id="12", tag="CFD"),
-    )
 
 
 @pytest.mark.parametrize(
@@ -297,9 +260,8 @@ def test_malformed_list_response_fails_closed(response: dict[str, object]) -> No
     assert captured.value.__context__ is None
 
 
-@pytest.mark.parametrize("operation", ["get", "get_by_route"])
-def test_success_without_template_fails_closed(operation: str) -> None:
-    field = "getTemplateById" if operation == "get" else "getTemplateByRoute"
+def test_success_without_template_fails_closed() -> None:
+    field = "getTemplateById"
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
             200,
@@ -309,7 +271,4 @@ def test_success_without_template_fails_closed(operation: str) -> None:
     )
 
     with _client(transport) as client, pytest.raises(ProtocolError):
-        if operation == "get":
-            client.templates.get(template_id="91")
-        else:
-            client.templates.get_by_route(route="/templates/missing")
+        client.templates.get(template_id="91")

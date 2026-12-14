@@ -6,7 +6,11 @@ from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
 
+from typer.core import TyperGroup
+from typer.main import get_command
+
 import dicehub
+from dicehub.cli.app import app
 
 # Source tests own public API assertions; this script checks installation and command registration.
 DOMAINS = (
@@ -43,11 +47,23 @@ COMMANDS = {
     ),
     ("group", "avatar"): ("set", "clear"),
     ("group", "members"): ("list-users", "list-teams", "add", "update", "remove"),
-    ("project",): ("delete", "roles", "members"),
+    ("project",): (
+        "list",
+        "get",
+        "get-by-route",
+        "create",
+        "update",
+        "move",
+        "delete",
+        "roles",
+        "members",
+    ),
     ("project", "members"): ("list-users", "list-teams", "add", "update", "remove"),
     ("run",): ("list", "get", "status", "wait", "watch", "start", "stop", "download-results"),
     ("template",): ("list", "get", "get-by-route"),
     ("api-key", "create"): (),
+    ("app", "list"): (),
+    ("app", "get"): (),
     ("auth", "status"): (),
     ("config", "content"): (),
     ("group", "get-by-route"): (),
@@ -73,19 +89,27 @@ def main() -> None:
         assert module.__file__ is not None, domain
         assert Path(module.__file__).resolve().is_relative_to(environment_path), domain
 
+    root = get_command(app)
+    for path, expected in COMMANDS.items():
+        command = root
+        for word in path:
+            assert isinstance(command, TyperGroup), path
+            command = command.commands[word]
+        if expected:
+            assert isinstance(command, TyperGroup), path
+            assert set(expected) <= command.commands.keys(), path
+
+    # Start the installed console script once, with a nested leaf that uses options.
     executable = Path(sys.executable).with_name("dicehub")
-    for command, expected in COMMANDS.items():
-        result = subprocess.run(
-            [str(executable), *command, "--help"],
-            capture_output=True,
-            check=False,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, (command, result.stderr)
-        assert "Usage" in result.stdout, command
-        for name in expected:
-            assert name in result.stdout, (command, name)
+    result = subprocess.run(
+        [str(executable), "project", "list", "--help"],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Usage" in result.stdout and "--limit" in result.stdout
 
 
 if __name__ == "__main__":

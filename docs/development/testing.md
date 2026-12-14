@@ -48,6 +48,12 @@ methods that use that exact validator, keep one invalid-input case per argument 
 occurs before HTTP. Keep separate boundary cases when an argument changes the validator's behavior,
 such as storage rejecting an empty path while resource listing allows the data root.
 
+For several invalid fields on the same method, use `reject_fields` in
+`tests/unit/_validation.py` with valid required arguments. It changes one field at a time, checks
+that the error identifies the field and reuses the method's mock client. Each field has a named
+pytest subtest. Count subtests separately when comparing runs. Keep cases with different failure
+modes or setup independent.
+
 Do not remove a test merely because it reaches the same lines as another test. Credential mode,
 mutation ambiguity, response redaction, pagination progress, cancellation, time limits, and partial
 file writes have distinct failure conditions. Sync and async implementations also need separate
@@ -55,12 +61,21 @@ runtime checks even when their signatures match.
 
 Public export identities and enum values are checked by source tests. The installed-wheel check
 owns package isolation, installed version, typing marker, public domain imports, and CLI registration.
-Its command table replaces repeated wheel `--help` calls in CI. Frozen executable checks remain
-separate because bundling can fail independently of wheel installation.
+Check the installed command table in memory and launch one installed command for real. The frozen
+executable has separate checks for root, group and command help because bundling can fail independently.
 
-One unit test checks registered options across the complete CLI command tree for credential and URL
-flags. Representative group and command `--help` tests check rendering. Keep argument rejection and
-credential redaction tests for commands that handle them.
+Tests under `tests/unit/cli/` and contract modules with `cli` in the filename (such as
+`test_cli_pagination.py`) share the dicehub command tree. Pytest builds it before the first
+CLI test's function fixtures run. Each invocation gets a new parser context. Check initial
+registration and startup separately.
+Keep command definitions unchanged during a test. Use a separate Typer app for custom parser tests.
+Check all registered options for credential and URL flags. Parse every example against its command.
+Render representative help pages at each depth. Test the output format on one diagnostic and keep
+separate cases for output detection, argument rejection and credential redaction.
+
+Before adding another case, identify the defect it can catch and check whether an existing case
+already catches it. If two checks use the same result, assert both properties in one test.
+Keep a separate case when a change to one behavior could pass the other check.
 
 The shared status mapper has focused tests for success, missing errors, authentication errors, and
 redaction. Contract tests keep one failed-status case for each endpoint. For mutations, test all

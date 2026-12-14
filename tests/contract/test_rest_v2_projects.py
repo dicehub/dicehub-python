@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import httpx
@@ -83,21 +84,32 @@ def test_rest_project_reads_use_existing_models_credentials_and_fixed_routes() -
         assert request.headers["accept-encoding"] == "identity"
         assert request.headers["authorization"] == "Bearer test-key"
         assert "cookie" not in request.headers
-        body = page() if request.url.path == "/api/v2/projects" else project()
+        if request.url.path != "/api/v2/projects":
+            return httpx.Response(200, json=project())
+        body = page()
+        if request.url.params["offset"] == "1":
+            body.update(
+                items=[{**summary(), "project_id": "9007199254740994"}],
+                offset=1,
+                has_more=False,
+                cursor="last-cursor",
+            )
         return httpx.Response(200, json=body)
 
     route = "/ros/日本語?x=1&api_key=untrusted#fragment"
     with client(handler) as sdk:
-        result = sdk.projects.list(
+        list_projects = partial(
+            sdk.projects.list,
             user_id="7",
             group_id="42",
             search_filter="a&b 日本語",
             order_by=ProjectOrderField.UPDATED_AT,
             order=SortOrder.DESC,
             limit=1,
-            cursor="",
         )
-        detail = sdk.projects.get(project_id="9007199254740993")
+        result = list_projects(cursor="")
+        second = list_projects(offset=1, cursor=result.cursor)
+        detail = sdk.projects.get(project_id=result.projects[0].project_id)
         same = sdk.projects.get_by_route(route=route)
     assert isinstance(result, ProjectPage)
     assert isinstance(detail, ProjectDetail)
@@ -116,33 +128,16 @@ def test_rest_project_reads_use_existing_models_credentials_and_fixed_routes() -
         "offset": "0",
         "cursor": "",
     }
-    assert requests[1].url.path == "/api/v2/projects/9007199254740993"
-    assert dict(requests[2].url.params) == {"route": route}
-
-
-def test_pagination_preserves_server_cursor_offset_and_count() -> None:
-    requests: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        body = page()
-        if len(requests) == 2:
-            assert request.url.params["cursor"] == "opaque+cursor/=="
-            assert request.url.params["offset"] == "1"
-            body.update(
-                items=[{**summary(), "project_id": "9007199254740994"}],
-                offset=1,
-                has_more=False,
-                cursor="last-cursor",
-            )
-        return httpx.Response(200, json=body)
-
-    with client(handler) as sdk:
-        first = sdk.projects.list(limit=1)
-        second = sdk.projects.list(limit=1, offset=1, cursor=first.cursor)
-    assert len(requests) == 2
+    assert len(requests) == 4
+    assert dict(requests[1].url.params) == {
+        **dict(requests[0].url.params),
+        "offset": "1",
+        "cursor": "opaque+cursor/==",
+    }
     assert second.offset == 1 and second.count == 2
-    assert first.projects != second.projects
+    assert result.projects != second.projects
+    assert requests[2].url.path == "/api/v2/projects/9007199254740993"
+    assert dict(requests[3].url.params) == {"route": route}
 
 
 @pytest.mark.parametrize(
