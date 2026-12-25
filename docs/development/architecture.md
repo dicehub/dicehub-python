@@ -27,6 +27,7 @@ dicehub/projects/
 ├── service.py      # Python operations and input validation
 ├── async_service.py # asyncio operations with the same public contract
 ├── _graphql.py     # fixed documents and private wire models
+├── _rest_reads.py  # fixed REST v1 routes for the queries
 └── _validation.py  # domain validation when large enough to justify it
 ```
 
@@ -35,19 +36,13 @@ services. `_core/graphql.py` and `_core/async_graphql.py` own HTTP lifecycle and
 execution. They share origin, credential, response, and REST validation rules. `_core/status.py`
 maps the common operation status. Domain code never constructs HTTP clients.
 
-`api_protocol="rest_v2"` selects fixed JSON requests on the existing transport for
-all current SDK services. `_core/rest_v2.py` defines typed sync/async protocols;
-`_core/rest_request.py` validates responses; domain `_rest_calls.py` and
-`_rest_async_calls.py` map explicit wire models into the existing public models.
-Mutation decorators map unconfirmed outcomes without retaining exception chains.
-Binary transfers continue through REST v1. `project_reads="rest_v2"` remains a
-narrow project-read option. There is no fallback after a REST failure.
-
-GraphQL remains the default for both clients and the CLI. REST v2 is experimental
-and requires a compatible server with `/api/v2` enabled. App listing also requires
-the server's `is_published=all` support to preserve the SDK's default filter;
-servers without that support return HTTP 422. Keep GraphQL enabled for normal use
-until the paired server change and live SDK/server checks are complete.
+GraphQL is the default for all operations. `read_api="rest_v1"` puts a read executor between the
+services and the transport. For each operation name in a domain `_rest_reads.py` table, the executor
+in `_core/rest_v1.py` sends the fixed REST v1 request and puts the answer into the GraphQL envelope.
+The service validates that envelope with its usual wire model, so both read APIs share one code path
+for models and status errors. Operations without a table entry, which include all mutations, go to
+GraphQL. There is no fallback between the two APIs. `dicehub/_rest_reads.py` joins the domain tables.
+See [REST reads](../rest-reads.md) for the public behavior.
 
 `_core/validation.py` owns shared ID, route, name, filter, and pagination checks. Domain validation
 modules keep their existing call signatures and error messages. Runs use the GraphQL `Int` offset
@@ -61,8 +56,9 @@ To add a domain:
 
 1. define its public models;
 2. add one fixed operation and strict wire response;
-3. implement a typed service method;
-4. add matching sync and async methods and attach the services explicitly to both clients;
-5. export the intended public surface;
-6. add contract tests, docs, and an example when useful; and
-7. add integration coverage for security-sensitive server authorization.
+3. map each query to its REST v1 route, or record it as an exception in the REST read test;
+4. implement a typed service method;
+5. add matching sync and async methods and attach the services explicitly to both clients;
+6. export the intended public surface;
+7. add contract tests, docs, and an example when useful; and
+8. add integration coverage for security-sensitive server authorization.

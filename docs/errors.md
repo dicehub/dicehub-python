@@ -34,6 +34,9 @@ For REST file-transfer errors, `APIError.server_code` contains only the recogniz
 or `PERMISSIONS_ERROR` code. Unknown server values are omitted from both the exception field and
 its JSON output because those values can contain private response text.
 
+Read operations with `read_api="rest_v1"` raise the same exception types. See
+[REST reads](rest-reads.md) for the requests that raise a different type.
+
 `SelectorResolutionError.selector` identifies the selector kind and `reason` is `NOT_FOUND` or
 `AMBIGUOUS`. The error does not echo the untrusted selector value. Resolve the ambiguity or correct
 the selector before another call; do not select the first search result.
