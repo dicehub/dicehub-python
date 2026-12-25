@@ -225,10 +225,11 @@ longer than 255 characters. The complete path is limited to 1024 characters. The
 storage location from the authorized configuration; clients cannot submit a bucket, app route, or
 arbitrary object-store key.
 
-GraphQL carries metadata and UTF-8 text. Binary files use fixed-origin authenticated REST routes.
-The transport preserves TLS verification, refuses redirects, ignores proxy environment variables,
-rejects encoded responses, bounds response sizes, and never includes server bodies in public
-exceptions. Treat every returned path, name, description, text value, and cursor as untrusted data.
+GraphQL carries metadata and UTF-8 text by default. Reads can also use [REST v1](rest-reads.md).
+Binary files always use fixed-origin authenticated REST routes. The transport preserves TLS
+verification, refuses redirects, ignores proxy environment variables, rejects encoded responses,
+bounds response sizes, and never includes server bodies in public exceptions. Treat every returned
+path, name, description, text value, and cursor as untrusted data.
 
 ## Pagination and untrusted data
 

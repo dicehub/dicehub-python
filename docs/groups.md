@@ -11,8 +11,9 @@ read_when:
 
 # Groups
 
-`client.groups` provides typed group lifecycle, avatar, role, and membership operations. Each
-method sends one fixed GraphQL operation. External values are always GraphQL variables.
+`client.groups` provides typed group lifecycle, avatar, role, and membership operations. By
+default, each method sends one fixed GraphQL operation, and external values are always GraphQL
+variables. Read methods can also use [REST v1](rest-reads.md).
 
 | Capability | SDK method | Managed API-key grant | Session-only |
 | --- | --- | --- | --- |

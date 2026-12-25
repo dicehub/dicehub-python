@@ -86,17 +86,18 @@ request was sent once and that the error exposes no server details.
 `scripts/check_docs.py` owns relative file-link validation. Source-text searches for forbidden
 function names do not prove runtime safety and are not a substitute for behavior tests.
 
-The REST v2 contract tests cover both clients, fixed routes and credentials,
-query encoding, field mapping, cursor pages, response limits, redaction, cancellation,
-and failure without GraphQL fallback. Response safety cases cover oversized cursors,
-the resource text byte limit, and separate read and write failures when obtaining
-result credentials. Shared wire validators use representative domain cases; oversized
-cursor checks use the common `WirePage` model through both clients. Keep separate
-sync and async failure paths, publication-filter regressions, and pagination checks
-for the independent project, generic-page, and API-key implementations.
-The opt-in project comparison is in
-`tests/integration/test_live_rest_v2_projects.py`; it requires both
-`DICEHUB_LIVE_TEST=1` and `DICEHUB_LIVE_REST_V2_TEST=1`.
+`tests/contract/test_rest_v1_reads.py` runs each mapped read through REST and GraphQL in both clients
+and compares the arguments and the results. A new query fails this test until it has a REST route and
+an entry in the table, or is listed as an exception. The other REST read tests cover request rules,
+response errors, and limits once for the shared executor.
+
+`tests/contract/rest_v1_openapi.json` contains the parameter rules and response examples of the used
+routes. The server ignores unknown query parameters, so the tests check each request against these
+rules. To refresh the file, save `/api/v1/openapi.json` from a dicehub server and run:
+
+```bash
+python -m tests.contract._rest_v1_openapi openapi.json
+```
 
 ## Live tests
 
@@ -109,6 +110,12 @@ existing run. See the [managed API-key test guide](../guides/managed-api-keys.md
 an environment-provided API key or session cookie. It resolves the stable snappyHexMesh route,
 checks the returned immutable ID, and confirms that the same record appears through filtered list
 discovery. Override `DICEHUB_LIVE_TEMPLATE_ROUTE` only for a deployment without that template.
+
+`tests/integration/test_live_rest_v1_reads.py` is read-only. One case compares the OpenAPI document of
+the server with the committed parameter rules and needs no credential. The other case compares REST
+and GraphQL reads of one project and a few of its records. It needs an API key or session cookie and
+`DICEHUB_LIVE_PROJECT_ID`. Use a project without active runs, because the records must not change
+between two reads. A session cookie also covers the user and API-key reads.
 
 The discovery case in `tests/integration/test_live_groups.py` is read-only. Set
 `DICEHUB_LIVE_GROUP_ID` to one immutable group ID visible to the configured credential. The test
