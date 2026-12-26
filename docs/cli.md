@@ -90,6 +90,9 @@ Current commands:
 - `dicehub api-key update NAMESPACE_ID API_KEY_ID --name NAME`: replace the name and optionally
   the complete permission set.
 - `dicehub api-key revoke API_KEY_ID --yes`: permanently revoke one key.
+- `dicehub user search NAMESPACE_ID --search TEXT` lists up to ten eligible users.
+- `dicehub user resolve NAMESPACE_ID --username USERNAME` finds one exact eligible username.
+- `dicehub team get-by-route ROUTE` finds one visible team by canonical route.
 - `dicehub group list`: list visible groups with bounded pagination and filters.
 - `dicehub group get GROUP_ID`: resolve one group by immutable ID.
 - `dicehub group get-by-route ROUTE`: resolve one group by exact route.
@@ -165,6 +168,14 @@ Current commands:
 - `dicehub run download-results RUN_ID DESTINATION`: download a bounded result ZIP.
 - `dicehub run start CONFIG_ID --machine-type ID --yes`: start a configuration run.
 - `dicehub run stop RUN_ID --yes`: request interruption of one run.
+
+### Membership lookup
+
+Use `DICEHUB_API_KEY` for user and team lookups. A user search requires permission to manage
+members of the target group, project, or app. Supply 3 to 254 printable characters without `@`.
+The result contains only IDs and usernames. Use `--name NAME` with `group roles`, `project roles`,
+or `app roles` to check one exact, case-sensitive role name. See
+[membership selectors](memberships.md) for examples and permissions.
 
 ### Managed API-key administration
 

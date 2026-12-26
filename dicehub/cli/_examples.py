@@ -20,7 +20,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("app", "create"): ("dicehub app create 42 --template-id 43 --name Mesh",),
     ("app", "update"): ("dicehub app update 42 --name Mesh",),
     ("app", "delete"): ("dicehub app delete 42 --yes",),
-    ("app", "roles"): ("dicehub app roles 42",),
+    ("app", "roles"): ("dicehub app roles 42", "dicehub app roles 42 --name EDITOR"),
     ("app", "members", "list-users"): ("dicehub app members list-users 42 --direct-only",),
     ("app", "members", "list-teams"): ("dicehub app members list-teams 42",),
     ("app", "members", "add"): (
@@ -71,7 +71,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("group", "update"): ("dicehub group update 42 --description 'Research group'",),
     ("group", "delete"): ("dicehub group delete 42 --yes",),
     ("group", "move"): ("dicehub group move 42 43 --yes",),
-    ("group", "roles"): ("dicehub group roles 42",),
+    ("group", "roles"): ("dicehub group roles 42", "dicehub group roles 42 --name MEMBER"),
     ("group", "avatar", "set"): ("dicehub group avatar set 42 ./avatar.png --yes",),
     ("group", "avatar", "clear"): ("dicehub group avatar clear 42 --yes",),
     ("group", "members", "list-users"): ("dicehub group members list-users 42 --direct-only",),
@@ -98,7 +98,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("project", "delete"): ("dicehub project delete 42 --yes",),
     ("project", "move"): ("dicehub project move 42 43 --yes",),
-    ("project", "roles"): ("dicehub project roles 42",),
+    ("project", "roles"): ("dicehub project roles 42", "dicehub project roles 42 --name DEVELOPER"),
     ("project", "members", "list-users"): ("dicehub project members list-users 42 --direct-only",),
     ("project", "members", "list-teams"): ("dicehub project members list-teams 42",),
     ("project", "members", "add"): (
@@ -133,6 +133,9 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("run", "start"): ("dicehub run start 42 --machine-type dh1_4x --nodes 1 --yes",),
     ("run", "stop"): ("dicehub run stop 12345678-1234-5678-9234-567812345678 --yes",),
+    ("team", "get-by-route"): ("dicehub team get-by-route /research/solvers",),
+    ("user", "search"): ("dicehub user search 42 --search ada",),
+    ("user", "resolve"): ("dicehub user resolve 42 --username ada",),
     ("template", "list"): (
         "dicehub template list",
         "dicehub template list --type APP_TEMPLATE --tag openfoam",

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `users.search_membership_candidates()` to both clients. It returns the IDs and usernames of up
+  to ten users who are eligible for membership in a group, project, or app.
+- Add the CLI commands `user search`, `user resolve`, and `team get-by-route`, and the `--name` option
+  for `group roles`, `project roles`, and `app roles`.
+- Add the CLI commands `config content set-values` and `config import-geometry`.
 - Add `read_api="rest_v1"` to both clients. It sends the read operations to the REST v1 API and keeps
   the same methods, models, and permissions. GraphQL stays the default. The server must provide the
   REST v1 read routes. See `docs/rest-reads.md` for the differences from GraphQL reads.

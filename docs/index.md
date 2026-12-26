@@ -56,6 +56,7 @@ CLI for automation.
 - [API-key group deletion example](../examples/delete_group_with_api_key.py)
 - [API-key group avatar example](../examples/set_group_avatar_with_api_key.py)
 - [Group membership discovery example](../examples/list_group_members.py)
+- [Eligible user search example](../examples/search_membership_candidates.py)
 - [Project membership selector example](../examples/add_project_member_by_selectors.py)
 - [App membership selector example](../examples/add_app_member_by_selectors.py)
 - [API-key configuration creation example](../examples/create_config_with_api_key.py)

@@ -192,12 +192,19 @@ def get_project_by_route(
 @project_app.command("roles")
 def list_project_roles(
     project_id: Annotated[str, typer.Argument(help="Exact project ID.")],
+    name: Annotated[
+        str | None, typer.Option("--name", help="Exact role name, including case.")
+    ] = None,
     output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
 ) -> None:
     """List roles that can be assigned in one project."""
 
     roles = _run(
-        lambda client: client.projects.list_roles(project_id=project_id),
+        lambda client: (
+            (client.projects.get_role_by_name(project_id=project_id, name=name),)
+            if name is not None
+            else client.projects.list_roles(project_id=project_id)
+        ),
         output,
         requires_session=False,
     )
