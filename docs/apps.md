@@ -11,7 +11,8 @@ read_when:
 
 # Apps
 
-`client.apps` provides fixed GraphQL operations for app discovery and lifecycle mutations:
+`client.apps` provides fixed operations for app discovery and lifecycle mutations. They use GraphQL
+by default, and the read methods can also use [REST v1](rest-reads.md):
 
 - `list(project_id=...)` lists apps visible inside one exact project;
 - `get(app_id=...)` resolves an immutable app ID;

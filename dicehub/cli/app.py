@@ -11,6 +11,7 @@ from dicehub.cli.commands.api_key import api_key_app
 from dicehub.cli.commands.app import app_app
 from dicehub.cli.commands.auth import auth_app
 from dicehub.cli.commands.config import config_app
+from dicehub.cli.commands.discovery import team_app, user_app
 from dicehub.cli.commands.group import group_app
 from dicehub.cli.commands.project import project_app
 from dicehub.cli.commands.resource import resource_app
@@ -36,7 +37,9 @@ app.add_typer(group_app, name="group", help="Manage groups and their members.")
 app.add_typer(project_app, name="project", help="Manage projects and their members.")
 app.add_typer(resource_app, name="resource", help="Manage resources and transfer files.")
 app.add_typer(run_app, name="run", help="Start, inspect, and stop runs.")
+app.add_typer(team_app, name="team", help="Look up a team by route.")
 app.add_typer(template_app, name="template", help="Find templates for new apps.")
+app.add_typer(user_app, name="user", help="Find eligible users for a membership.")
 
 
 def _show_version(ctx: typer.Context, value: bool) -> None:

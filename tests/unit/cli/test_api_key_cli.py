@@ -269,8 +269,26 @@ def test_permissions_emits_server_assignable_catalog() -> None:
     assert _json(result)["data"] == {"permissions": ["VIEW_PROJECT_INFO", "VIEW_RUN_INFO"]}
 
 
-@pytest.mark.parametrize("output", ["json", "text"])
-def test_create_delivers_secret_only_to_explicit_fd(output: str) -> None:
+@pytest.mark.parametrize(
+    ("output", "validity", "not_before", "expires_at"),
+    [
+        ("json", [], None, None),
+        (
+            "text",
+            [
+                "--not-before",
+                "2026-08-17T09:00:00+02:00",
+                "--expires-at",
+                "2026-09-17T09:00:00+02:00",
+            ],
+            datetime(2026, 8, 17, 7, tzinfo=timezone.utc),
+            datetime(2026, 9, 17, 7, tzinfo=timezone.utc),
+        ),
+    ],
+)
+def test_create_forwards_validity_and_delivers_secret_only_to_explicit_fd(
+    output: str, validity: list[str], not_before: datetime | None, expires_at: datetime | None
+) -> None:
     read_fd, write_fd = os.pipe()
     try:
         result = runner.invoke(
@@ -287,6 +305,7 @@ def test_create_delivers_secret_only_to_explicit_fd(output: str) -> None:
                 "view_project_info",
                 "--permission",
                 "VIEW_RUN_INFO",
+                *validity,
                 "--output",
                 output,
             ],
@@ -311,8 +330,8 @@ def test_create_delivers_secret_only_to_explicit_fd(output: str) -> None:
                     NamespacePermission.VIEW_PROJECT_INFO,
                     NamespacePermission.VIEW_RUN_INFO,
                 ],
-                "not_before": None,
-                "expires_at": None,
+                "not_before": not_before,
+                "expires_at": expires_at,
             },
         )
     ]
@@ -324,49 +343,6 @@ def test_create_delivers_secret_only_to_explicit_fd(output: str) -> None:
         assert "value" not in _json(result)["data"]["api_key"]
     else:
         assert result.stdout.count("\n") == 1
-
-
-def test_create_passes_validity_timestamps() -> None:
-    read_fd, write_fd = os.pipe()
-    try:
-        result = runner.invoke(
-            cli_module.app,
-            [
-                "api-key",
-                "create",
-                "41",
-                "--name",
-                "scheduled agent",
-                "--secret-fd",
-                str(write_fd),
-                "--permission",
-                "VIEW_PROJECT_INFO",
-                "--not-before",
-                "2026-08-17T09:00:00+02:00",
-                "--expires-at",
-                "2026-09-17T09:00:00+02:00",
-            ],
-            env=_session_environment(),
-        )
-        os.close(write_fd)
-        write_fd = -1
-        os.read(read_fd, 4096)
-    finally:
-        os.close(read_fd)
-        if write_fd >= 0:
-            os.close(write_fd)
-
-    assert result.exit_code == 0, result.output
-    assert _FakeApiKeys.calls[0] == (
-        "create",
-        {
-            "namespace_id": "41",
-            "name": "scheduled agent",
-            "permissions": [NamespacePermission.VIEW_PROJECT_INFO],
-            "not_before": datetime(2026, 8, 17, 7, tzinfo=timezone.utc),
-            "expires_at": datetime(2026, 9, 17, 7, tzinfo=timezone.utc),
-        },
-    )
 
 
 def test_create_requires_permission_before_client_construction() -> None:

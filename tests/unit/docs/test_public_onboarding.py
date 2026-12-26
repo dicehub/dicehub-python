@@ -44,7 +44,7 @@ def test_hosted_onboarding_contract_has_one_complete_first_use_path() -> None:
         assert value in getting_started
 
 
-def test_public_documentation_has_no_placeholder_origin() -> None:
+def test_public_docs_and_examples_use_the_hosted_origin() -> None:
     public_files = (
         ROOT / "README.md",
         *sorted((ROOT / "docs").rglob("*.md")),
@@ -52,42 +52,30 @@ def test_public_documentation_has_no_placeholder_origin() -> None:
         *sorted((ROOT / "examples").rglob("*.py")),
     )
 
+    assert set(ONBOARDING_FILES + HOSTED_COMMAND_FILES) <= set(public_files)
     for path in public_files:
         content = path.read_text(encoding="utf-8")
-        assert "dicehub.example" not in content, path.relative_to(ROOT)
-        assert "example.com" not in content, path.relative_to(ROOT)
-
-
-def test_onboarding_files_use_the_canonical_hosted_origin() -> None:
-    for path in ONBOARDING_FILES:
-        assert HOSTED_ORIGIN in path.read_text(encoding="utf-8"), path.relative_to(ROOT)
-
-
-def test_explicit_hosted_origins_are_canonical() -> None:
-    for path in HOSTED_COMMAND_FILES:
-        content = path.read_text(encoding="utf-8")
-        assignments = re.findall(r"^export DICEHUB_URL=(.+)$", content, flags=re.MULTILINE)
-        assert set(assignments) <= {HOSTED_ORIGIN}, path.relative_to(ROOT)
+        relative = path.relative_to(ROOT)
+        assert "dicehub.example" not in content and "example.com" not in content, relative
+        if path in ONBOARDING_FILES:
+            assert HOSTED_ORIGIN in content, relative
+        if path in HOSTED_COMMAND_FILES:
+            assignments = re.findall(r"^export DICEHUB_URL=(.+)$", content, flags=re.MULTILINE)
+            assert set(assignments) <= {HOSTED_ORIGIN}, relative
+        if path.suffix == ".py":
+            assert 'os.environ["DICEHUB_URL"]' not in content, relative
 
 
 def test_authentication_example_requires_environment_credentials() -> None:
     example = (ROOT / "examples" / "auth_status.py").read_text(encoding="utf-8")
 
-    assert 'os.environ["DICEHUB_URL"]' not in example
     assert 'os.environ["DICEHUB_API_KEY"]' in example
     assert "client.auth.context()" in example
     assert "http://" not in example
     assert "https://" not in example
 
 
-def test_examples_do_not_require_a_url_for_hosted_dicehub() -> None:
-    example_files = sorted((ROOT / "examples").rglob("*.py"))
-
-    for path in example_files:
-        assert 'os.environ["DICEHUB_URL"]' not in path.read_text(encoding="utf-8"), (
-            path.relative_to(ROOT)
-        )
-
+def test_examples_with_url_overrides_default_to_hosted_dicehub() -> None:
     for path in (
         ROOT / "examples" / "manage_api_keys.py",
         ROOT / "examples" / "car_mesh" / "workflow.py",

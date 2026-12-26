@@ -5,9 +5,7 @@ from typing import BinaryIO, TypeVar
 
 from pydantic import BaseModel
 
-import dicehub.configs._rest_calls as _rest_calls
 from dicehub._core.graphql import GraphQLExecutor
-from dicehub._core.rest_v2 import RestV2Executor
 from dicehub._core.status import raise_for_status
 from dicehub.auth.models import IdentityMode
 from dicehub.configs._graphql import (
@@ -97,14 +95,9 @@ _MAX_TEXT_RESPONSE_BYTES = 13 * 1024 * 1024
 
 class ConfigsService:
     def __init__(
-        self,
-        graphql: GraphQLExecutor,
-        *,
-        rest_api: RestV2Executor | None = None,
-        identity_mode: IdentityMode | None = None,
+        self, graphql: GraphQLExecutor, *, identity_mode: IdentityMode | None = None
     ) -> None:
         self._graphql = graphql
-        self._rest_api = rest_api
         self._identity_mode = identity_mode
 
     def list(
@@ -119,16 +112,6 @@ class ConfigsService:
     ) -> ConfigPage:
         if not isinstance(order, SortOrder):
             raise ConfigurationError("Config sort order is invalid.")
-        rest_variables: dict[str, object] = {
-            "appId": validated_id(app_id, "app ID"),
-            "searchFilter": validated_search_filter(search_filter),
-            "order": order.value,
-            "offset": float(validated_offset(offset)),
-            "limit": float(validated_page_size(limit)),
-            "cursor": validated_cursor(cursor),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.list(self._rest_api, rest_variables)
         result = self._graphql.execute(
             operation_name="ListConfigs",
             query=LIST_CONFIGS_QUERY,
@@ -154,9 +137,6 @@ class ConfigsService:
         )
 
     def get(self, *, config_id: str) -> Config:
-        rest_variables: dict[str, object] = {"configId": validated_id(config_id, "config ID")}
-        if self._rest_api is not None:
-            return _rest_calls.get(self._rest_api, rest_variables)
         result = self._graphql.execute(
             operation_name="GetConfig",
             query=GET_CONFIG_QUERY,
@@ -177,16 +157,6 @@ class ConfigsService:
         name: str | None = None,
         description: str | None = None,
     ) -> Config:
-        rest_variables: dict[str, object] = {
-            "appId": validated_id(app_id, "app ID"),
-            "sourceConfigId": validated_id(source_config_id, "source config ID")
-            if source_config_id is not None
-            else None,
-            "name": validated_name(name),
-            "description": validated_description(description),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.create(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=CreateConfigData,
             operation_name="CreateConfig",
@@ -217,13 +187,6 @@ class ConfigsService:
     ) -> None:
         if name is None and description is None:
             raise ConfigurationError("Config update requires a name or description.")
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "name": validated_name(name),
-            "description": validated_description(description),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.update(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=UpdateConfigData,
             operation_name="UpdateConfig",
@@ -242,8 +205,6 @@ class ConfigsService:
             raise ConfigurationError(
                 "Selecting a default config requires session-cookie authentication."
             )
-        if self._rest_api is not None:
-            raise ConfigurationError("Selecting a default config requires GraphQL.")
         response = self._execute_mutation(
             response_type=SetDefaultConfigData,
             operation_name="SetDefaultConfig",
@@ -253,9 +214,6 @@ class ConfigsService:
         raise_for_status(response.configs.set_default_config.status)
 
     def delete(self, *, config_id: str) -> None:
-        rest_variables: dict[str, object] = {"configId": validated_id(config_id, "config ID")}
-        if self._rest_api is not None:
-            return _rest_calls.delete(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=DeleteConfigData,
             operation_name="DeleteConfig",
@@ -267,12 +225,6 @@ class ConfigsService:
     def import_geometry(self, *, config_id: str, filename: str) -> GeometryImportRuns:
         """Start the server-owned conversion and ordered geometry-setup runs."""
 
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "filename": validated_geometry_filename(filename),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.import_geometry(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=ImportConfigGeometryData,
             operation_name="ImportConfigGeometry",
@@ -313,18 +265,6 @@ class ConfigsService:
             raise ConfigurationError("Config recursive flag is invalid.")
         if not isinstance(order, SortOrder):
             raise ConfigurationError("Config sort order is invalid.")
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "area": area.value,
-            "path": validated_content_path(path, allow_empty=True) or None,
-            "deep": recursive,
-            "order": order.value,
-            "offset": float(validated_offset(offset)),
-            "limit": float(validated_page_size(limit)),
-            "cursor": validated_cursor(cursor),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.list_content(self._rest_api, rest_variables)
         result = self._graphql.execute(
             operation_name="ListConfigContent",
             query=LIST_CONFIG_CONTENT_QUERY,
@@ -358,12 +298,6 @@ class ConfigsService:
         )
 
     def get_text(self, *, config_id: str, path: str) -> str:
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "path": validated_content_path(path),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.get_text(self._rest_api, rest_variables)
         result = self._graphql.execute(
             operation_name="GetConfigText",
             query=GET_CONFIG_TEXT_QUERY,
@@ -381,13 +315,6 @@ class ConfigsService:
         return payload.content
 
     def set_text(self, *, config_id: str, path: str, content: str) -> None:
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "path": validated_content_path(path),
-            "content": validated_text_content(content),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.set_text(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=SetConfigTextData,
             operation_name="SetConfigText",
@@ -407,13 +334,6 @@ class ConfigsService:
         path: str,
         updates: Sequence[ConfigValueUpdate],
     ) -> None:
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "path": validated_yaml_path(path),
-            "updates": validated_config_value_updates(updates),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.set_values(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=SetConfigValuesData,
             operation_name="SetConfigValues",
@@ -435,13 +355,6 @@ class ConfigsService:
     ) -> None:
         if not isinstance(area, ConfigContentArea):
             raise ConfigurationError("Config content area is invalid.")
-        rest_variables: dict[str, object] = {
-            "configId": validated_id(config_id, "config ID"),
-            "area": area.value,
-            "path": validated_content_path(path),
-        }
-        if self._rest_api is not None:
-            return _rest_calls.delete_content(self._rest_api, rest_variables)
         response = self._execute_mutation(
             response_type=DeleteConfigContentData,
             operation_name="DeleteConfigContent",

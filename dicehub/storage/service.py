@@ -26,7 +26,22 @@ from dicehub.storage.models import DownloadReceipt, UploadReceipt
 
 _AMBIGUOUS_MUTATION_ERRORS = (TransportError, HTTPError, ProtocolError)
 _CHUNK_BYTES = 64 * 1024
-_STORAGE_MEDIA_TYPES = frozenset({"", "application/octet-stream", "application/zip", "text/plain"})
+# The server sends these types for files by extension and application/octet-stream for all others.
+_STORAGE_MEDIA_TYPES = frozenset(
+    {
+        "",
+        "application/octet-stream",
+        "application/pdf",
+        "application/zip",
+        "image/avif",
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "text/csv",
+        "text/plain",
+    }
+)
 
 
 class StorageService:

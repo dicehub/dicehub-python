@@ -13,23 +13,12 @@ from dicehub import (
     AppPage,
     AppType,
     AppVisibility,
-    Client,
-    MutationOutcomeUnknownError,
     ProtocolError,
     SortOrder,
 )
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
+from tests.contract._mutations import unknown_outcome
 
 
 def _app() -> dict[str, object]:
@@ -373,50 +362,14 @@ def test_get_rejects_success_without_app() -> None:
 def test_create_success_without_app_has_unknown_outcome() -> None:
     response = _single_response("createApp")
     response["data"]["apps"]["createApp"]["app"] = None  # type: ignore[index]
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, json=response, request=request)
-    )
-
-    with (
-        _client(transport) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, response) as client:
         client.apps.create(project_id="41", template_id="9", name="Agent app")
-
-    assert captured.value.retryable is False
-    assert captured.value.__context__ is None
 
 
 @pytest.mark.parametrize("failure", ["transport", "http", "graphql", "protocol"])
 def test_create_ambiguity_is_non_retryable_and_not_retried(failure: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if failure == "transport":
-            raise httpx.ConnectError("sentinel transport details", request=request)
-        if failure == "http":
-            return httpx.Response(503, text="sentinel body", request=request)
-        if failure == "graphql":
-            return httpx.Response(
-                200,
-                json={"errors": [{"message": "sentinel GraphQL details"}]},
-                request=request,
-            )
-        return httpx.Response(200, json={"data": {"apps": {}}}, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, failure) as client:
         client.apps.create(project_id="41", template_id="9", name="Agent app")
-
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None
-    assert captured.value.__cause__ is None
 
 
 def test_create_maps_status_failure_without_server_details() -> None:

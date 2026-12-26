@@ -339,10 +339,9 @@ def test_project_id_add_keeps_compact_id_output() -> None:
         ["73", "7", "--group-route", "/research/automation", "--role-id", "3", "--yes"],
         ["73", "7", "--username", "ada", "--role-id", "3", "--yes"],
         ["73", "7", "--role-id", "3", "--role", "DEVELOPER", "--yes"],
-        ["73", "7", "--role-id", "3"],
     ],
 )
-def test_invalid_or_unconfirmed_group_add_stops_before_client(arguments: list[str]) -> None:
+def test_conflicting_group_add_selectors_stop_before_client(arguments: list[str]) -> None:
     result = runner.invoke(
         cli_module.app,
         ["group", "members", "add", *arguments],

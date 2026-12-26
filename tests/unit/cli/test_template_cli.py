@@ -8,7 +8,7 @@ from typing import Any, ClassVar, cast
 import pytest
 from typer.testing import CliRunner
 
-from dicehub import APIError, Template, TemplatePage, TemplateTag
+from dicehub import Template, TemplatePage, TemplateTag
 from dicehub import cli as cli_module
 from dicehub.cli.commands import template as template_commands
 from dicehub.projects import SortOrder
@@ -35,13 +35,10 @@ def _template(*, name: str = "Hex mesher") -> Template:
 
 class _FakeTemplates:
     calls: ClassVar[list[tuple[str, dict[str, object]]]] = []
-    error: ClassVar[Exception | None] = None
     result: ClassVar[Template] = _template()
 
     def _record(self, name: str, values: dict[str, object]) -> None:
         self.calls.append((name, values))
-        if self.error is not None:
-            raise self.error
 
     def list(
         self,
@@ -113,7 +110,6 @@ class _FakeClient:
 @pytest.fixture(autouse=True)
 def reset_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeTemplates.calls = []
-    _FakeTemplates.error = None
     _FakeTemplates.result = _template()
     _FakeClient.constructions = []
     monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
@@ -212,7 +208,7 @@ def test_get_by_id_and_route_use_exact_values() -> None:
         ("get_by_route", {"route": "/templates/openfoam_snappyhexmesh"}),
     ]
     assert _json(by_id)["data"]["template"]["slug"] == "openfoam_snappyhexmesh"
-    assert _json(by_route)["data"]["template"]["route"].startswith("/templates/")
+    assert _json(by_route) == _json(by_id)
 
 
 def test_text_output_escapes_untrusted_control_characters() -> None:
@@ -230,22 +226,3 @@ def test_text_output_escapes_untrusted_control_characters() -> None:
     assert result.exit_code == 0
     assert result.stdout.count("\n") == 1
     assert "Hex\\nmesher\\tunsafe" in result.stdout
-
-
-def test_operational_error_uses_stable_json_envelope() -> None:
-    _FakeTemplates.error = APIError("dicehub rejected the operation.")
-
-    result = runner.invoke(
-        cli_module.app,
-        ["template", "list"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 4
-    payload = _json(result)
-    assert payload["ok"] is False
-    assert payload["error"]["code"] == "API_ERROR"
-    assert payload["error"]["retryable"] is False

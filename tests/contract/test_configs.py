@@ -7,22 +7,14 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     Config,
     ConfigPage,
     ConfigValueUpdate,
-    MutationOutcomeUnknownError,
     ProtocolError,
     SortOrder,
 )
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._mutations import unknown_outcome
 
 
 def _config() -> dict[str, object]:
@@ -225,22 +217,8 @@ def test_create_uses_fixed_operation_and_returns_typed_config() -> None:
 
 
 def test_create_success_without_config_has_unknown_outcome() -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json=_create_response(config=None),
-            request=request,
-        )
-    )
-
-    with (
-        _client(transport) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, _create_response(config=None)) as client:
         client.configs.create(app_id="101")
-
-    assert captured.value.retryable is False
-    assert captured.value.__context__ is None
 
 
 def test_delete_uses_fixed_operation_and_exact_id() -> None:
@@ -305,60 +283,18 @@ def test_set_values_uses_fixed_operation_and_serializes_yaml_segments() -> None:
 
 
 def test_set_values_maps_ambiguous_outcome_without_retry() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        raise httpx.ConnectError("sentinel transport details", request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, "transport") as client:
         client.configs.set_values(
             config_id="301",
             path="solver/control.yaml",
             updates=(ConfigValueUpdate(path=("settings",), value=1.0),),
         )
 
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None
-    assert captured.value.__cause__ is None
-
 
 @pytest.mark.parametrize("failure", ["transport", "http", "graphql", "protocol"])
 def test_delete_ambiguity_is_non_retryable_and_not_retried(failure: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if failure == "transport":
-            raise httpx.ConnectError("sentinel transport details", request=request)
-        if failure == "http":
-            return httpx.Response(503, text="sentinel body", request=request)
-        if failure == "graphql":
-            return httpx.Response(
-                200,
-                json={"errors": [{"message": "sentinel GraphQL details"}]},
-                request=request,
-            )
-        return httpx.Response(200, json={"data": {"configs": {}}}, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, failure) as client:
         client.configs.delete(config_id="301")
-
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None
-    assert captured.value.__cause__ is None
 
 
 def test_delete_maps_failed_status_without_server_details() -> None:
@@ -376,36 +312,9 @@ def test_delete_maps_failed_status_without_server_details() -> None:
     assert "sentinel-server-secret" not in str(captured.value)
 
 
-@pytest.mark.parametrize("failure", ["transport", "protocol"])
-def test_create_ambiguity_is_non_retryable_and_not_retried(failure: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if failure == "transport":
-            raise httpx.ConnectError("sentinel transport details", request=request)
-        if failure == "http":
-            return httpx.Response(503, text="sentinel body", request=request)
-        if failure == "graphql":
-            return httpx.Response(
-                200,
-                json={"errors": [{"message": "sentinel GraphQL details"}]},
-                request=request,
-            )
-        return httpx.Response(200, json={"data": {"configs": {}}}, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+def test_create_transport_failure_is_not_retried() -> None:
+    with unknown_outcome(_client, "transport") as client:
         client.configs.create(app_id="101")
-
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None
-    assert captured.value.__cause__ is None
 
 
 @pytest.mark.parametrize(

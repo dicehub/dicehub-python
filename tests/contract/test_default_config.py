@@ -12,7 +12,7 @@ from dicehub import APIError, AsyncClient, Client, ConfigurationError, MutationO
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize(
-    "case", ["ok", "rejection", "unreadable", "timeout", "api_key", "rest", "bad_id"]
+    "case", ["ok", "rest_v1", "rejection", "unreadable", "timeout", "api_key", "bad_id"]
 )
 def test_default_config_is_session_only_and_sent_once(asynchronous: bool, case: str) -> None:
     calls: list[str] = []
@@ -31,7 +31,8 @@ def test_default_config_is_session_only_and_sent_once(asynchronous: bool, case: 
             raise httpx.ReadTimeout("private response")
         if case == "unreadable":
             return httpx.Response(200, json={"data": {"configs": {}}})
-        status = {"succeeded": case == "ok", "error": None if case == "ok" else "private response"}
+        accepted = case in {"ok", "rest_v1"}
+        status = {"succeeded": accepted, "error": None if accepted else "private response"}
         return httpx.Response(
             200, json={"data": {"configs": {"setDefaultConfig": {"status": status}}}}
         )
@@ -41,7 +42,7 @@ def test_default_config_is_session_only_and_sent_once(asynchronous: bool, case: 
             base_url="https://dicehub.test",
             api_key=credential if case == "api_key" else None,
             session_cookie=None if case == "api_key" else credential,
-            api_protocol="rest_v2" if case == "rest" else "graphql",
+            read_api="rest_v1" if case == "rest_v1" else "graphql",
             transport=httpx.MockTransport(handle),
         ) as client:
             await client.configs.set_default(config_id=config_id)
@@ -54,14 +55,14 @@ def test_default_config_is_session_only_and_sent_once(asynchronous: bool, case: 
             base_url="https://dicehub.test",
             api_key=credential if case == "api_key" else None,
             session_cookie=None if case == "api_key" else credential,
-            api_protocol="rest_v2" if case == "rest" else "graphql",
+            read_api="rest_v1" if case == "rest_v1" else "graphql",
             transport=httpx.MockTransport(handle),
         ) as client:
             client.configs.set_default(config_id=config_id)
 
-    if case == "ok":
+    if case in {"ok", "rest_v1"}:
         perform()
-    elif case in {"api_key", "rest", "bad_id"}:
+    elif case in {"api_key", "bad_id"}:
         with pytest.raises(ConfigurationError):
             perform()
         assert calls == []

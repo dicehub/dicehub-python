@@ -9,8 +9,34 @@ read_when:
 
 # Membership selectors
 
-Group, project, and app membership mutations use immutable IDs. The SDK also provides exact,
-human-readable discovery methods so an operator does not need to find each ID first.
+Group, project, and app membership mutations use immutable IDs. Use the read-only methods below
+to check those IDs before you change membership.
+
+## Find eligible users
+
+Use the target group, project, or app ID. The API key must allow member management for that
+namespace. Permission to list current members alone is insufficient.
+
+```python
+candidates = client.users.search_membership_candidates(
+    namespace_id=project.project_id,
+    search_filter="ada",
+)
+```
+
+The synchronous and asynchronous clients return a tuple of up to ten `MembershipCandidate`
+objects in server order. Each object has only `user_id` and `username`. The server limits the
+request rate and provides no next page. Use a longer search term to narrow the results.
+
+Use 3 to 254 printable characters after trimming spaces. The SDK rejects email addresses and
+other queries that contain `@` before it sends a request. The server checks username and name
+prefixes for public users. Internal users require an exact username. Private users and direct
+members are excluded. Inherited members can appear.
+
+Search results are for review. The SDK never selects the first match for a membership change.
+See the [read-only example](../examples/search_membership_candidates.py).
+
+## Add a member by exact selectors
 
 ```python
 project = client.projects.get_by_route(route="/ros/update_august")
@@ -65,6 +91,20 @@ Routes, usernames, and role names can change. Resolve them immediately before us
 remove operations remain ID-only.
 
 ## CLI
+
+Use an API key to check candidates, a team route, or a role before you change membership.
+
+```bash
+dicehub user search 41 --search ada
+dicehub user resolve 41 --username ada
+dicehub team get-by-route /research/solvers
+dicehub project roles 41 --name DEVELOPER
+```
+
+The JSON data fields are `candidates`, `candidate`, `team`, and `roles`, respectively.
+For group, project, and app roles, `--name` requires one exact match and keeps the array format.
+Team lookup requires permission to view the team. The server checks permission to add the team
+when you request the membership change.
 
 The existing ID form remains valid:
 

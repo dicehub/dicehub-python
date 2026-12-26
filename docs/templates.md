@@ -9,7 +9,8 @@ read_when:
 
 # Templates
 
-`client.templates` provides three fixed read-only GraphQL operations:
+`client.templates` provides three fixed read-only operations. They use GraphQL by default and can
+also use [REST v1](rest-reads.md):
 
 - `list()` returns a bounded page from the server template catalog;
 - `get(template_id=...)` resolves one immutable template ID; and

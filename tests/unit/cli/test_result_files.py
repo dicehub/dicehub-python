@@ -140,7 +140,7 @@ def test_resource_text_and_lookup(client: MagicMock, tmp_path: Path) -> None:
             "a.txt",
             "--file",
             str(source),
-            "--force",
+            "--yes",
         ],
     )
     assert result.exit_code == 0 and "private" not in result.stdout
@@ -180,6 +180,6 @@ def test_require_confirmation_and_explicit_session(
     monkeypatch.setenv("DICEHUB_SESSION_COOKIE", uuid4().hex)
     assert runner.invoke(app, command).exit_code != 0
     client.configs.set_default.assert_not_called()
-    result = runner.invoke(app, [*command, "--force"])
+    result = runner.invoke(app, [*command, "--yes"])
     assert result.exit_code == 0
     client.configs.set_default.assert_called_once_with(config_id="42")

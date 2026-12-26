@@ -1,17 +1,14 @@
 from __future__ import annotations
 
 from types import TracebackType
+from typing import Literal
 
 import httpx
 
 from dicehub._core.defaults import DEFAULT_BASE_URL
-from dicehub._core.graphql import GraphQLTransport
-from dicehub._core.rest_v2 import (
-    ApiProtocol,
-    ProjectReads,
-    validate_api_protocol,
-    validate_project_reads,
-)
+from dicehub._core.graphql import GraphQLExecutor, GraphQLTransport
+from dicehub._core.rest_v1 import ReadApi, RestReadExecutor, validate_read_options
+from dicehub._rest_reads import REST_READS
 from dicehub.api_keys.service import ApiKeysService
 from dicehub.apps.service import AppsService
 from dicehub.auth.models import IdentityMode
@@ -36,13 +33,13 @@ class Client:
         base_url: str = DEFAULT_BASE_URL,
         api_key: str | None = None,
         session_cookie: str | None = None,
-        project_reads: ProjectReads = "graphql",
-        api_protocol: ApiProtocol = "graphql",
+        read_api: ReadApi = "graphql",
+        api_protocol: Literal["graphql"] = "graphql",
+        project_reads: Literal["graphql"] = "graphql",
         timeout: float = 10.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        validate_project_reads(project_reads)
-        validate_api_protocol(api_protocol)
+        validate_read_options(read_api, api_protocol, project_reads)
         self._graphql = GraphQLTransport(
             base_url=base_url,
             api_key=api_key,
@@ -53,51 +50,21 @@ class Client:
         expected_identity_mode = (
             IdentityMode.API_KEY if api_key is not None else IdentityMode.SESSION
         )
-        self.auth = AuthService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            expected_identity_mode=expected_identity_mode,
-        )
-        self.api_keys = ApiKeysService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.apps = AppsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.configs = ConfigsService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.groups = GroupsService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.projects = ProjectsService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            rest=self._graphql if project_reads == "rest_v2" or api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.resources = ResourcesService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.runs = RunsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.storage = StorageService(self._graphql)
-        self.teams = TeamsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.templates = TemplatesService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.users = UsersService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
+        executor: GraphQLExecutor = self._graphql
+        if read_api == "rest_v1":
+            executor = RestReadExecutor(self._graphql, REST_READS)
+        self.auth = AuthService(executor, expected_identity_mode=expected_identity_mode)
+        self.api_keys = ApiKeysService(executor, identity_mode=expected_identity_mode)
+        self.apps = AppsService(executor)
+        self.configs = ConfigsService(executor, identity_mode=expected_identity_mode)
+        self.groups = GroupsService(executor, identity_mode=expected_identity_mode)
+        self.projects = ProjectsService(executor, identity_mode=expected_identity_mode)
+        self.resources = ResourcesService(executor)
+        self.runs = RunsService(executor)
+        self.storage = StorageService(executor)
+        self.teams = TeamsService(executor)
+        self.templates = TemplatesService(executor)
+        self.users = UsersService(executor)
 
     def close(self) -> None:
         self._graphql.close()

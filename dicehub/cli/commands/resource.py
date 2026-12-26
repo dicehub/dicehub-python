@@ -184,7 +184,7 @@ def _read_text(source: Path) -> str:
 
 
 _TEXT_SOURCE = typer.Option("--file", help="UTF-8 file or - for piped input. Maximum 2 MiB.")
-_CONFIRM = typer.Option("--yes", "--force", help="Confirm the change.")
+_CONFIRM = typer.Option("--yes", help="Confirm the change.")
 
 
 @resource_app.command("create-text")

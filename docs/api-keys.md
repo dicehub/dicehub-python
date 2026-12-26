@@ -79,12 +79,12 @@ extending or reactivating it.
 
 `list()` keeps its original public signature and returns one complete, newest-first tuple. Internally
 it requests fixed pages of 20 keys using the last numeric key ID as an exclusive cursor. Each HTTP
-response remains subject to the SDK's 64 KiB limit, while the combined tuple may be larger than one
-response. The SDK rejects oversized, duplicate, out-of-order, or non-progressing pages instead of
-returning incomplete or ambiguous metadata. Cursor IDs must also fit the server's signed 64-bit
-namespace-ID range. The SDK refuses to aggregate more than 10,000 keys or make more than 501 list
-requests. The paginated GraphQL contract and SDK must be deployed together; the SDK does not fall
-back to the former unbounded query.
+response remains subject to the SDK's 64 KiB limit, or 4 MiB with [REST v1 reads](rest-reads.md),
+while the combined tuple may be larger than one response. The SDK rejects oversized, duplicate,
+out-of-order, or non-progressing pages instead of returning incomplete or ambiguous metadata.
+Cursor IDs must also fit the server's signed 64-bit namespace-ID range. The SDK refuses to
+aggregate more than 10,000 keys or make more than 501 list requests. The paginated GraphQL contract
+and SDK must be deployed together; the SDK does not fall back to the former unbounded query.
 
 The server authorizes all operations, and only an authenticated session can manage keys. API-key
 identities cannot create or delegate other keys. Creation and deletion are not automatically
