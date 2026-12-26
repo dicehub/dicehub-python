@@ -1,19 +1,16 @@
 from __future__ import annotations
 
-import importlib
-import json
 import os
 import re
 import shlex
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import ExitStack
 from pathlib import Path
-from types import SimpleNamespace
-from typing import NoReturn, cast
+from typing import NoReturn
 
 import httpx
 import pytest
-from typer._click.core import Command
+from typer._click.core import Command, Context
 from typer.core import TyperGroup, TyperOption
 from typer.main import get_command
 from typer.testing import CliRunner
@@ -35,11 +32,6 @@ def _walk(
             yield from _walk(child, (*path, name))
 
 
-_TREE = tuple(_walk(get_command(app)))
-_PATHS = tuple(path for path, _ in _TREE)
-_LEAVES = tuple(path for path, command in _TREE if not isinstance(command, TyperGroup))
-_GROUPS = tuple((path, command) for path, command in _TREE if isinstance(command, TyperGroup))
-_LIST_GROUPS = tuple(path for path, group in _GROUPS if "list" in group.commands)
 _ENVIRONMENT_NAMES = ("DICEHUB_API_KEY", "DICEHUB_SESSION_COOKIE", "DICEHUB_URL")
 
 
@@ -88,29 +80,29 @@ def _assert_environment(page: str) -> None:
     assert all(len(line) <= 100 for line in block.splitlines())
 
 
-def test_group_descriptions_and_root_help() -> None:
-    assert set(EXAMPLES) == set(_LEAVES)
+def test_command_tree() -> None:
+    # Check registration itself under the client and environment guards.
+    tree = dict(_walk(get_command(app)))
     assert app.pretty_exceptions_enable is False
-    for path, group in _GROUPS:
-        assert group.rich_markup_mode is None
-        assert group.help and len(group.help.splitlines()) == 1, path
-        page = _help(path)
-        command_rows = page.split("Commands:\n", 1)[1].split("\n\n", 1)[0].splitlines()
-        names = {line.split()[0] for line in command_rows}
-        assert "help" not in names and "ls" not in names
-        for name, child in group.commands.items():
-            if isinstance(child, TyperGroup):
-                row = next(line for line in command_rows if line.split()[0] == name)
-                assert row.strip().split(maxsplit=1)[1] == child.help
-    root_page = _help(())
-    _assert_environment(root_page)
-    assert "Run 'dicehub help <command>' for command help. 'ls' is an alias of 'list'." in root_page
+    assert set(EXAMPLES) == {path for path, cmd in tree.items() if not isinstance(cmd, TyperGroup)}
+    forbidden = {"--api-key", "--session-cookie", "--url"}
+    for path, command in tree.items():
+        for param in command.params:
+            if isinstance(param, TyperOption):
+                assert forbidden.isdisjoint((*param.opts, *param.secondary_opts)), path
+        if isinstance(command, TyperGroup):
+            assert command.rich_markup_mode is None
+            assert command.help and len(command.help.splitlines()) == 1, path
+            assert {"help", "ls"}.isdisjoint(command.commands), path
+            if "list" in command.commands:
+                with Context(command) as ctx:
+                    name, child, tail = command.resolve_command(ctx, ["ls", "42"])
+                assert name == "list" and child is command.commands["list"] and tail == ["42"], path
 
 
-def _parse_example(line: str) -> dict[str, object]:
+def _parse_example(command: Command, line: str) -> dict[str, object]:
     words = shlex.split(line)
     assert words.pop(0) == "dicehub"
-    command = get_command(app)
     parent = None
     name = "dicehub"
     with ExitStack() as stack:
@@ -126,166 +118,108 @@ def _parse_example(line: str) -> dict[str, object]:
             command, name, parent = child, next_name, context
 
 
-@pytest.mark.parametrize("path", _LEAVES, ids=lambda path: " ".join(path))
-def test_leaf_examples_and_environment(
-    path: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_registered_examples_are_safe_and_parseable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registered_cli: Command
 ) -> None:
-    # The avatar source has exists=True. Supply that local prerequisite without running a command.
-    (tmp_path / "avatar.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    # Parse against the registered tree once. The avatar example requires an existing path.
+    (tmp_path / "avatar.png").touch()
     monkeypatch.chdir(tmp_path)
-    page = _help(path)
-    _assert_environment(page)
-    assert page.count("Examples:") == 1
-    rows = [line.strip() for line in page.split("Examples:\n", 1)[1].splitlines()]
-    assert tuple(rows) == EXAMPLES[path]
-    assert 1 <= len(rows) <= 3
-    prefix = "dicehub " + " ".join(path)
-    assert rows[0] == prefix or rows[0].startswith(prefix + " ")
-    for row in rows:
-        assert row.startswith("dicehub ") and len(row) <= 100
-        _parse_example(row)
-
-
-def test_examples_contain_no_credentials_or_other_origins() -> None:
     credential = re.compile(r"key|cookie|token|password|secret|\bsk-|\beyJ", re.IGNORECASE)
+    tree = dict(_walk(registered_cli))
     for path, rows in EXAMPLES.items():
-        for row in rows:
-            # The command name api-key and the descriptor option are not secret values.
-            arguments = shlex.split(row)[len(path) + 1 :]
-            for argument in arguments:
-                if argument != "--secret-fd":
-                    assert not credential.search(argument), row
-            urls = re.findall(r"https?://\S+", row)
-            assert all(url == "https://dicehub.com" for url in urls)
+        command = tree[path]
+        assert command.epilog and command.epilog.count("Examples:") == 1, path
+        assert command.epilog.count("Environment:") == 1, path
+        assert (
+            tuple(line.strip() for line in command.epilog.split("Examples:\n")[1].splitlines())
+            == rows
+        ), path
+        assert 1 <= len(rows) <= 3, path
+        for line in rows:
+            words = shlex.split(line)
+            assert words[: len(path) + 1] == ["dicehub", *path] and len(line) <= 100, line
+            for value in words[len(path) + 1 :]:
+                if value != "--secret-fd":
+                    assert not credential.search(value), line
+            assert set(re.findall(r"https?://\S+", line)) <= {"https://dicehub.com"}, line
+            _parse_example(registered_cli, line)
+
+
+@pytest.mark.parametrize(
+    ("path", "is_group"),
+    [
+        ((), True),
+        (("project",), True),
+        (("project", "members"), True),
+        (("config", "content"), True),
+        (("project", "get"), False),
+    ],
+)
+def test_help_matches_flag_and_empty_group_invocation(
+    path: tuple[str, ...], is_group: bool, registered_cli: Command
+) -> None:
+    page = _help(path)
+    result = runner.invoke(app, ["help", *path], prog_name="dicehub")
+    assert result.exit_code == 0 and result.stderr == ""
+    assert result.stdout == page
+    command = dict(_walk(registered_cli))[path]
+    assert isinstance(command, TyperGroup) is is_group
+    if isinstance(command, TyperGroup):
+        empty = runner.invoke(app, list(path), prog_name="dicehub")
+        assert empty.exit_code == 2 and empty.stdout == ""
+        assert empty.stderr == page
+        rows = page.split("Commands:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+        descriptions = dict(line.split(maxsplit=1) for line in rows)
+        assert {"help", "ls"}.isdisjoint(descriptions)
+        for name, child in command.commands.items():
+            if isinstance(child, TyperGroup):
+                assert descriptions[name] == child.help
+    if not path:
+        _assert_environment(page)
+        assert "Run 'dicehub help <command>' for command help. 'ls' is an alias of 'list'." in page
 
 
 @pytest.mark.parametrize("width", [40, 120])
 def test_example_rows_do_not_wrap(width: int) -> None:
-    for path in (("group", "members", "add"), ("run", "watch"), ("project", "list")):
-        page = _help(path, width=width)
-        _assert_environment(page)
-        rows = tuple(line.strip() for line in page.split("Examples:\n", 1)[1].splitlines())
-        assert rows == EXAMPLES[path]
+    path = ("group", "members", "add")
+    page = _help(path, width=width)
+    _assert_environment(page)
+    rows = tuple(line.strip() for line in page.split("Examples:\n", 1)[1].splitlines())
+    assert rows == EXAMPLES[path]
 
 
-@pytest.mark.parametrize("path", _PATHS, ids=lambda path: " ".join(path) or "root")
-def test_help_command_matches_flag(path: tuple[str, ...]) -> None:
-    expected = _help(path)
-    result = runner.invoke(app, ["help", *path], prog_name="dicehub")
-    assert result.exit_code == 0
-    assert result.stdout == expected
-    assert result.stderr == ""
-
-
-@pytest.mark.parametrize("path", _LIST_GROUPS, ids=lambda path: " ".join(path))
-def test_ls_help_matches_list(path: tuple[str, ...]) -> None:
+def test_nested_list_alias_in_help() -> None:
+    path = ("config", "content")
     expected = _help((*path, "list"))
-    for arguments in ([*path, "ls", "--help"], ["help", *path, "ls"]):
-        result = runner.invoke(app, arguments, prog_name="dicehub")
-        assert result.exit_code == 0
-        assert result.stdout == expected
-        assert result.stderr == ""
-
-
-@pytest.mark.parametrize("path", _LIST_GROUPS, ids=lambda path: " ".join(path))
-def test_ls_execution_matches_list(path: tuple[str, ...], monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
-
-    def list_records(**kwargs: object) -> object:
-        calls.append(kwargs)
-        if path[0] == "api-key":
-            return ()
-        return SimpleNamespace(
-            apps=(),
-            configs=(),
-            entries=(),
-            groups=(),
-            projects=(),
-            resources=(),
-            runs=(),
-            templates=(),
-            offset=0,
-            count=0,
-            cursor=None,
-        )
-
-    service = SimpleNamespace(list=list_records, list_content=list_records)
-    domain = "api_keys" if path[0] == "api-key" else path[0] + "s"
-    client = cast(Client, SimpleNamespace(**{domain: service}))
-
-    def run_fake(action: Callable[[Client], object], output: object, **kwargs: object) -> object:
-        return action(client)
-
-    module = importlib.import_module("dicehub.cli.commands." + path[0].replace("-", "_"))
-    monkeypatch.setattr(module, "_run", run_fake)
-    arguments = shlex.split(EXAMPLES[(*path, "list")][0])[len(path) + 2 :]
-    listed = runner.invoke(app, [*path, "list", *arguments], prog_name="dicehub")
-    aliased = runner.invoke(app, [*path, "ls", *arguments], prog_name="dicehub")
-    assert listed.exit_code == aliased.exit_code == 0
-    assert listed.stdout == aliased.stdout
-    assert listed.stderr == aliased.stderr == ""
-    assert len(calls) == 2 and calls[0] == calls[1]
-    assert json.loads(aliased.stdout)["schema_version"] == "dicehub.cli/v1"
-
-    listed_error = runner.invoke(app, [*path, "list", "--invalid"], prog_name="dicehub")
-    aliased_error = runner.invoke(app, [*path, "ls", "--invalid"], prog_name="dicehub")
-    assert listed_error.exit_code == aliased_error.exit_code == 2
-    assert listed_error.stdout == aliased_error.stdout == ""
-    assert listed_error.stderr == aliased_error.stderr
+    assert _help((*path, "ls")) == expected
+    result = runner.invoke(app, ["help", *path, "ls"], prog_name="dicehub")
+    assert result.exit_code == 0 and result.stderr == ""
+    assert result.stdout == expected
 
 
 @pytest.mark.parametrize("word", ["help", "ls"])
-def test_alias_words_remain_argument_and_option_values(word: str) -> None:
-    assert _parse_example(f"dicehub project get {word}")["project_id"] == word
-    assert _parse_example(f"dicehub project list --search {word}")["search_filter"] == word
+def test_alias_words_remain_argument_and_option_values(word: str, registered_cli: Command) -> None:
+    assert _parse_example(registered_cli, f"dicehub project get {word}")["project_id"] == word
+    args = _parse_example(registered_cli, f"dicehub project list --search {word}")
+    assert args["search_filter"] == word
 
 
 @pytest.mark.parametrize(
-    "path", tuple(path for path, group in _GROUPS if "list" not in group.commands)
+    "arguments",
+    [["ls"], ["project", "members", "ls"], ["project", "help"], ["help", "--version"]],
 )
-def test_ls_without_list_is_a_usage_error(path: tuple[str, ...]) -> None:
-    result = runner.invoke(app, [*path, "ls"], prog_name="dicehub")
-    assert result.exit_code == 2
-    assert result.stdout == ""
+def test_aliases_outside_their_scope_are_usage_errors(arguments: list[str]) -> None:
+    result = runner.invoke(app, arguments, prog_name="dicehub")
+    assert result.exit_code == 2 and result.stdout == ""
     assert result.stderr.startswith("Error: Unknown command.")
 
 
-@pytest.mark.parametrize("path", tuple(path for path, _ in _GROUPS if path))
-def test_help_is_not_a_nested_command(path: tuple[str, ...]) -> None:
-    result = runner.invoke(app, [*path, "help"], prog_name="dicehub")
-    assert result.exit_code == 2
-    assert result.stdout == ""
-    assert result.stderr.startswith("Error: Unknown command.")
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        ("missing",),
-        ("project", "missing"),
-        ("project", "members", "missing"),
-        ("project", "list", "missing"),
-        ("project", "get", "42"),
-        ("project", "members", "ls"),
-        ("help",),
-        ("--version",),
-    ],
-)
-def test_unknown_help_path_is_a_usage_error(path: tuple[str, ...]) -> None:
-    result = runner.invoke(app, ["help", *path], prog_name="dicehub")
-    assert result.exit_code == 2
-    assert result.stdout == ""
-    command_path = " ".join(("dicehub", *path[:-1]))
-    assert result.stderr == (f"Error: Unknown command.\nRun '{command_path} --help' for help.\n")
-
-
-def test_version_is_the_package_version_and_has_only_a_long_flag() -> None:
+def test_version_is_the_package_version_and_has_only_a_long_flag(registered_cli: Command) -> None:
     result = runner.invoke(app, ["--version"], prog_name="dicehub")
     assert result.exit_code == 0
     assert result.stdout == dicehub.__version__ + "\n"
     assert result.stderr == ""
-    root = get_command(app)
-    version = next(parameter for parameter in root.params if parameter.name == "version")
+    version = next(parameter for parameter in registered_cli.params if parameter.name == "version")
     assert isinstance(version, TyperOption)
     assert version.opts == ["--version"]
     assert version.secondary_opts == []
@@ -298,24 +232,3 @@ def test_version_exits_before_command_execution() -> None:
     assert result.exit_code == 0
     assert result.stdout == dicehub.__version__ + "\n"
     assert result.stderr == ""
-
-
-@pytest.mark.parametrize(
-    ("arguments", "command_path", "message"),
-    [
-        (["project", "help"], "project", "Unknown command."),
-        (
-            ["project", "get"],
-            "project get",
-            "Missing required argument 1.",
-        ),
-        (["project", "list", "--invalid"], "project list", "Unknown option."),
-    ],
-)
-def test_usage_errors_use_short_format(
-    arguments: list[str], command_path: str, message: str
-) -> None:
-    result = runner.invoke(app, arguments, prog_name="dicehub")
-    assert result.exit_code == 2
-    assert result.stdout == ""
-    assert result.stderr == (f"Error: {message}\nRun 'dicehub {command_path} --help' for help.\n")

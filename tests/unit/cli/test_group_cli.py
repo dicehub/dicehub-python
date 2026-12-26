@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from types import TracebackType
 from typing import Any, ClassVar, cast
 
@@ -233,7 +234,7 @@ def test_get_by_id_and_route_use_exact_values() -> None:
         ("get_by_route", {"route": "/dicehub/research"}),
     ]
     assert _json(by_id)["data"]["group"]["description"] == "Simulation research group."
-    assert _json(by_route)["data"]["group"]["route"] == "/dicehub/research"
+    assert _json(by_route) == _json(by_id)
 
 
 def test_text_output_escapes_untrusted_control_characters() -> None:
@@ -270,6 +271,28 @@ def test_operational_error_uses_stable_json_envelope() -> None:
     assert payload["ok"] is False
     assert payload["error"]["code"] == "API_ERROR"
     assert payload["error"]["retryable"] is False
+
+
+def test_unexpected_service_failure_redacts_the_exception_chain() -> None:
+    key = secrets.token_urlsafe()
+    _FakeGroups.error = RuntimeError(key)
+    result = runner.invoke(cli_module.app, ["group", "list"], env={"DICEHUB_API_KEY": key})
+
+    assert result.exit_code == 1
+    assert _FakeGroups.calls[0][0] == "list"
+    assert _json(result)["error"] == {
+        "code": "DICEHUB_ERROR",
+        "message": "An unexpected internal error occurred.",
+        "retryable": False,
+    }
+    assert key not in result.stdout + result.stderr
+    error = result.exception
+    assert error is not None
+    while error is not None:
+        assert key not in repr(error)
+        assert error.__context__ is not _FakeGroups.error
+        assert error.__cause__ is not _FakeGroups.error
+        error = error.__cause__ or error.__context__
 
 
 def test_update_uses_api_key_without_exposing_it() -> None:

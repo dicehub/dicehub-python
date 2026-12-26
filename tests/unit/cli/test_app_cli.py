@@ -389,63 +389,7 @@ def test_delete_without_confirmation_fails_before_client_construction() -> None:
     assert "sentinel-api-key" not in result.stdout + result.stderr
 
 
-def test_get_uses_api_key() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["app", "get", "101"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 0
-    assert _FakeClient.constructions == [
-        {
-            "base_url": "https://dicehub.test",
-            "api_key": "sentinel-api-key",
-            "session_cookie": None,
-        }
-    ]
-    assert _FakeApps.calls == [("get", {"app_id": "101"})]
-    assert _json(result)["data"]["app"]["description"] == "Transient CFD study"
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-
-
-def test_get_by_route_passes_exact_route() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["app", "get-by-route", "/engineering/airfoil/101"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 0
-    assert _FakeApps.calls == [("get_by_route", {"route": "/engineering/airfoil/101"})]
-
-
-def test_api_key_read_uses_hosted_origin_by_default_and_redacts_key() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["app", "get", "101"],
-        env={"DICEHUB_API_KEY": "sentinel-api-key"},
-    )
-
-    assert result.exit_code == 0
-    assert _FakeClient.constructions == [
-        {
-            "base_url": "https://dicehub.com",
-            "api_key": "sentinel-api-key",
-            "session_cookie": None,
-        }
-    ]
-    assert _FakeApps.calls == [("get", {"app_id": "101"})]
-    assert "sentinel-api-key" not in result.stdout + result.stderr + repr(result.exception)
-
-
-def test_text_output_escapes_untrusted_app_fields() -> None:
+def test_get_text_escapes_terminal_controls() -> None:
     _FakeApps.detail = _app_detail(name="unsafe\nname")
     result = runner.invoke(
         cli_module.app,
@@ -457,5 +401,34 @@ def test_text_output_escapes_untrusted_app_fields() -> None:
     )
 
     assert result.exit_code == 0
+    assert _FakeApps.calls == [("get", {"app_id": "101"})]
     assert result.stdout.count("\n") == 1
     assert "unsafe\\nname" in result.stdout
+
+
+def test_get_by_id_and_route_return_the_same_metadata_on_hosted_origin() -> None:
+    env = {"DICEHUB_API_KEY": "sentinel-api-key"}
+    result = runner.invoke(cli_module.app, ["app", "get", "101"], env=env)
+    by_route = runner.invoke(
+        cli_module.app, ["app", "get-by-route", "/engineering/airfoil/101"], env=env
+    )
+
+    assert result.exit_code == by_route.exit_code == 0
+    assert (
+        _FakeClient.constructions
+        == [
+            {
+                "base_url": "https://dicehub.com",
+                "api_key": "sentinel-api-key",
+                "session_cookie": None,
+            }
+        ]
+        * 2
+    )
+    assert _FakeApps.calls == [
+        ("get", {"app_id": "101"}),
+        ("get_by_route", {"route": "/engineering/airfoil/101"}),
+    ]
+    assert _json(by_route) == _json(result)
+    assert _json(result)["data"]["app"]["description"] == "Transient CFD study"
+    assert "sentinel-api-key" not in result.stdout + result.stderr + repr(result.exception)

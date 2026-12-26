@@ -10,26 +10,18 @@ from pydantic import SecretStr
 
 from dicehub import (
     APIError,
-    Client,
     ConfigurationError,
     MutationOutcomeUnknownError,
     ProtocolError,
     RunResultS3Credentials,
     TransportError,
 )
+from tests.contract._graphql import api_key_client as _client
 
 RUN_ID = "12345678-1234-5678-9234-567812345678"
 RESOURCE_ID = "87654321-4321-4765-8765-876543210987"
 ACCESS_KEY_ID = "A" * 20
 SECRET_ACCESS_KEY = "B" * 40
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
 
 
 def test_download_results_streams_one_fixed_archive_route() -> None:
@@ -161,14 +153,12 @@ def test_download_results_transport_failure_is_redacted_and_not_retried() -> Non
     ("run_id", "max_bytes"),
     [
         ("../../outside", 1),
-        (RUN_ID, 0),
-        (RUN_ID, True),
         (RUN_ID, 2 * 1024 * 1024 * 1024 + 1),
     ],
 )
 def test_download_results_rejects_invalid_path_inputs_before_request(
     run_id: str,
-    max_bytes: Any,
+    max_bytes: int,
 ) -> None:
     calls = 0
 

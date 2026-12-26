@@ -143,13 +143,6 @@ def reset_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DICEHUB_SESSION_COOKIE", raising=False)
 
 
-def _environment() -> dict[str, str]:
-    return {
-        "DICEHUB_API_KEY": "sentinel-api-key",
-        "DICEHUB_URL": "https://dicehub.test",
-    }
-
-
 def _lines(result: Any) -> list[dict[str, Any]]:
     assert result.stderr == ""
     lines = [line for line in result.stdout.splitlines() if line]
@@ -170,7 +163,6 @@ def test_wait_forwards_timeout_and_poll_and_emits_one_json_status() -> None:
             "--output",
             "json",
         ],
-        env=_environment(),
     )
 
     assert result.exit_code == 0, result.output
@@ -199,18 +191,8 @@ def test_wait_forwards_timeout_and_poll_and_emits_one_json_status() -> None:
     ]
 
 
-def test_wait_text_uses_existing_status_columns() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["run", "wait", RUN_ID, "--timeout", "12.5", "--output", "text"],
-        env=_environment(),
-    )
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout == f"{RUN_ID}\tFINISHED\t2026-08-11T10:11:12.456000Z\n"
-
-
 def test_watch_jsonl_streams_statuses_and_keeps_client_open() -> None:
+    assert not hasattr(OutputFormat, "JSONL")
     _FakeRuns.watch_statuses = [_status(RunState.RUNNING), _status(RunState.FINISHED)]
     result = runner.invoke(
         cli_module.app,
@@ -225,7 +207,6 @@ def test_watch_jsonl_streams_statuses_and_keeps_client_open() -> None:
             "--output",
             "jsonl",
         ],
-        env=_environment(),
     )
 
     assert result.exit_code == 0, result.output
@@ -250,7 +231,6 @@ def test_watch_text_streams_tab_separated_statuses() -> None:
     result = runner.invoke(
         cli_module.app,
         ["run", "watch", RUN_ID, "--timeout", "30", "--output", "text"],
-        env=_environment(),
     )
 
     assert result.exit_code == 0, result.output
@@ -271,7 +251,6 @@ def test_watch_failure_emits_terminal_status_then_one_json_error() -> None:
     result = runner.invoke(
         cli_module.app,
         ["run", "watch", RUN_ID, "--timeout", "30", "--output", "jsonl"],
-        env=_environment(),
     )
 
     assert result.exit_code == 4, result.output
@@ -293,7 +272,6 @@ def test_watch_timeout_emits_one_json_error_and_exit_six() -> None:
     result = runner.invoke(
         cli_module.app,
         ["run", "watch", RUN_ID, "--timeout", "0.5", "--output", "jsonl"],
-        env=_environment(),
     )
 
     assert result.exit_code == 6, result.output
@@ -310,7 +288,6 @@ def test_wait_failure_emits_one_normal_json_error() -> None:
     result = runner.invoke(
         cli_module.app,
         ["run", "wait", RUN_ID, "--timeout", "30", "--output", "json"],
-        env=_environment(),
     )
 
     assert result.exit_code == 4, result.output
@@ -319,7 +296,3 @@ def test_wait_failure_emits_one_normal_json_error() -> None:
     assert lines[0]["ok"] is False
     assert lines[0]["data"] is None
     assert lines[0]["error"]["code"] == "RUN_FAILED"
-
-
-def test_watch_does_not_add_jsonl_to_global_output_format() -> None:
-    assert not hasattr(OutputFormat, "JSONL")

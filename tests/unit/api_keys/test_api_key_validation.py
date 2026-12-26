@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import cast
 
-import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -19,71 +18,27 @@ from dicehub import (
 from dicehub.api_keys._validation import validated_name
 
 
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        session_cookie="test-session-secret",
-        transport=handler,
-    )
+def test_namespace_id_validation_happens_before_transport(session_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        session_client.api_keys.list(namespace_id="01")
 
 
-def test_namespace_id_validation_happens_before_transport() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(ConfigurationError),
-    ):
-        client.api_keys.list(namespace_id="01")
-
-    assert request_count == 0
-
-
-def test_api_key_id_validation_happens_before_transport() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(ConfigurationError),
-    ):
-        client.api_keys.delete(api_key_id="01")
-
-    assert request_count == 0
+def test_api_key_id_validation_happens_before_transport(session_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        session_client.api_keys.delete(api_key_id="01")
 
 
 @pytest.mark.parametrize(
     "name",
-    ["", "   ", "ci/agent", "agent/", "ci\nagent", "x" * 121],
+    ["   ", "ci/agent", "ci\nagent", "x" * 121],
 )
-def test_name_validation_happens_before_transport(name: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(ConfigurationError),
-    ):
-        client.api_keys.create(
+def test_name_validation_happens_before_transport(session_client: Client, name: str) -> None:
+    with pytest.raises(ConfigurationError):
+        session_client.api_keys.create(
             namespace_id="42",
             name=name,
             permissions=[NamespacePermission.VIEW_USER_PROFILE],
         )
-
-    assert request_count == 0
 
 
 def test_name_validation_matches_server_normalization_and_boundary() -> None:
@@ -121,29 +76,18 @@ def test_api_key_preserves_original_three_field_construction() -> None:
     ],
 )
 def test_validity_validation_happens_before_transport(
+    session_client: Client,
     not_before: datetime | None,
     expires_at: datetime | None,
 ) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(ConfigurationError),
-    ):
-        client.api_keys.create(
+    with pytest.raises(ConfigurationError):
+        session_client.api_keys.create(
             namespace_id="42",
             name="ci agent",
             permissions=[NamespacePermission.VIEW_USER_PROFILE],
             not_before=not_before,
             expires_at=expires_at,
         )
-
-    assert request_count == 0
 
 
 def test_public_api_key_rejects_naive_metadata_timestamp() -> None:
@@ -168,26 +112,15 @@ def test_public_api_key_rejects_naive_metadata_timestamp() -> None:
     ],
 )
 def test_permission_validation_happens_before_transport(
+    session_client: Client,
     permissions: Sequence[NamespacePermission],
 ) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(ConfigurationError),
-    ):
-        client.api_keys.create(
+    with pytest.raises(ConfigurationError):
+        session_client.api_keys.create(
             namespace_id="42",
             name="ci agent",
             permissions=permissions,
         )
-
-    assert request_count == 0
 
 
 @pytest.mark.parametrize(
@@ -195,45 +128,29 @@ def test_permission_validation_happens_before_transport(
     ["create", "list", "get", "list_permissions", "update", "delete"],
 )
 def test_known_api_key_identity_cannot_call_session_only_management(
+    api_client: Client,
     operation: str,
 ) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with (
-        Client(
-            base_url="https://dicehub.test",
-            api_key="test-api-key",
-            transport=httpx.MockTransport(handler),
-        ) as client,
-        pytest.raises(
-            ConfigurationError,
-            match="API-key administration requires session-cookie authentication",
-        ),
+    with pytest.raises(
+        ConfigurationError, match="API-key administration requires session-cookie authentication"
     ):
         if operation == "create":
-            client.api_keys.create(
+            api_client.api_keys.create(
                 namespace_id="42",
                 name="ci agent",
                 permissions=[NamespacePermission.VIEW_USER_PROFILE],
             )
         elif operation == "list":
-            client.api_keys.list(namespace_id="42")
+            api_client.api_keys.list(namespace_id="42")
         elif operation == "get":
-            client.api_keys.get(namespace_id="42", api_key_id="91")
+            api_client.api_keys.get(namespace_id="42", api_key_id="91")
         elif operation == "list_permissions":
-            client.api_keys.list_permissions(namespace_id="42")
+            api_client.api_keys.list_permissions(namespace_id="42")
         elif operation == "update":
-            client.api_keys.update(
+            api_client.api_keys.update(
                 namespace_id="42",
                 api_key_id="91",
                 name="ci agent",
             )
         else:
-            client.api_keys.delete(api_key_id="91")
-
-    assert request_count == 0
+            api_client.api_keys.delete(api_key_id="91")

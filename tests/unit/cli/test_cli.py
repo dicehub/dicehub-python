@@ -1,413 +1,136 @@
 from __future__ import annotations
 
 import json
-from types import TracebackType
-from typing import ClassVar
+from secrets import token_urlsafe
+from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
-from typer.core import TyperCommand, TyperGroup, TyperOption
-from typer.main import get_command
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
 from dicehub import AuthContext, AuthenticationError, IdentityMode, User
-from dicehub import cli as cli_module
+from dicehub.cli.app import app
 from dicehub.cli.commands import auth as auth_commands
 
 runner = CliRunner()
+_KEY = token_urlsafe()
+_COOKIE = token_urlsafe()
 
 
-def _exception_chain_text(error: BaseException | None) -> str:
-    values: list[str] = []
-    seen: set[int] = set()
-    while error is not None and id(error) not in seen:
-        seen.add(id(error))
-        values.append(repr(error))
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    for name in ("DICEHUB_API_KEY", "DICEHUB_SESSION_COOKIE", "DICEHUB_URL"):
+        monkeypatch.delenv(name, raising=False)
+    constructor = MagicMock()
+    monkeypatch.setattr(auth_commands, "Client", constructor)
+    return constructor
+
+
+def _output(result: Result, expected_exit: int) -> dict[str, Any]:
+    assert result.exit_code == expected_exit
+    assert result.stderr == "" and result.stdout.count("\n") == 1
+    combined = result.stdout
+    error = result.exception
+    while error is not None:
+        combined += repr(error)
         error = error.__cause__ or error.__context__
-    return " ".join(values)
+    assert _KEY not in combined and _COOKIE not in combined and "private-value" not in combined
+    payload: dict[str, Any] = json.loads(result.stdout)
+    assert payload["schema_version"] == "dicehub.cli/v1"
+    assert payload["ok"] is (expected_exit == 0)
+    return payload
 
 
-class _FakeUsers:
-    error: ClassVar[Exception | None] = None
-    user: ClassVar[User] = User(user_id="42", username="ros")
-
-    def me(self) -> User:
-        if self.error is not None:
-            raise self.error
-        return self.user
-
-
-class _FakeAuth:
-    error: ClassVar[Exception | None] = None
-    context_value: ClassVar[AuthContext] = AuthContext(identity_mode=IdentityMode.API_KEY)
-
-    def context(self) -> AuthContext:
-        if self.error is not None:
-            raise self.error
-        return self.context_value
-
-
-class _FakeClient:
-    users = _FakeUsers()
-    auth = _FakeAuth()
-    base_urls: ClassVar[list[str]] = []
-
-    def __init__(
-        self,
-        *,
-        base_url: str,
-        api_key: str | None = None,
-        session_cookie: str | None = None,
-    ) -> None:
-        self.base_urls.append(base_url)
-        if api_key is not None:
-            assert api_key == "sentinel-api-key"
-            assert session_cookie is None
-        else:
-            assert session_cookie == "sentinel-session-secret"
-
-    def __enter__(self) -> _FakeClient:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        return None
-
-
-@pytest.fixture(autouse=True)
-def reset_fake_users() -> None:
-    _FakeUsers.error = None
-    _FakeUsers.user = User(user_id="42", username="ros")
-    _FakeAuth.error = None
-    _FakeAuth.context_value = AuthContext(identity_mode=IdentityMode.API_KEY)
-    _FakeClient.base_urls = []
-
-
-def test_whoami_emits_one_json_document(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
+def test_whoami_uses_explicit_origin(client: MagicMock) -> None:
+    client.return_value.__enter__.return_value.users.me.return_value = User(
+        user_id="42", username="ros"
+    )
     result = runner.invoke(
-        cli_module.app,
+        app,
         ["auth", "whoami", "--output", "json"],
-        env={
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
+        env={"DICEHUB_SESSION_COOKIE": _COOKIE, "DICEHUB_URL": "https://dicehub.test"},
     )
-
-    assert result.exit_code == 0
-    assert result.stderr == ""
-    assert result.stdout.count("\n") == 1
-    assert json.loads(result.stdout) == {
-        "schema_version": "dicehub.cli/v1",
-        "ok": True,
-        "data": {"user_id": "42", "username": "ros"},
-        "error": None,
-    }
+    client.assert_called_once_with(base_url="https://dicehub.test", session_cookie=_COOKIE)
+    payload = _output(result, 0)
+    assert payload["data"] == {"user_id": "42", "username": "ros"}
+    assert payload["error"] is None
 
 
-def test_missing_cookie_emits_structured_auth_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DICEHUB_SESSION_COOKIE", raising=False)
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
+def test_status_uses_hosted_origin(client: MagicMock) -> None:
+    client.return_value.__enter__.return_value.auth.context.return_value = AuthContext(
+        identity_mode=IdentityMode.API_KEY
+    )
+    result = runner.invoke(app, ["auth", "status"], env={"DICEHUB_API_KEY": _KEY})
+    client.assert_called_once_with(base_url="https://dicehub.com", api_key=_KEY)
+    assert _output(result, 0)["data"] == {"identity_mode": "API_KEY"}
+
+
+def test_text_output_escapes_terminal_controls(client: MagicMock) -> None:
+    client.return_value.__enter__.return_value.users.me.return_value = User(
+        user_id="42\n", username="ros\x1b]8;;spoof\x07"
+    )
     result = runner.invoke(
-        cli_module.app,
-        ["auth", "whoami", "--output", "json"],
-        env={"DICEHUB_URL": "https://dicehub.test"},
+        app, ["auth", "whoami", "--output", "text"], env={"DICEHUB_SESSION_COOKIE": _COOKIE}
     )
-
-    assert result.exit_code == 3
-    assert result.stderr == ""
-    assert json.loads(result.stdout)["error"] == {
-        "code": "AUTH_REQUIRED",
-        "message": "DICEHUB_SESSION_COOKIE is required.",
-        "retryable": False,
-    }
-
-
-def test_whoami_rejects_ambiguous_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "whoami", "--output", "json"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 2
-    assert json.loads(result.stdout)["error"] == {
-        "code": "CONFIGURATION_ERROR",
-        "message": "DICEHUB_API_KEY and DICEHUB_SESSION_COOKIE are mutually exclusive.",
-        "retryable": False,
-    }
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-    assert "sentinel-session-secret" not in result.stdout + result.stderr
-
-
-def test_auth_failure_is_structured_and_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    _FakeUsers.error = AuthenticationError("dicehub authentication failed.")
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "whoami", "--output", "json"],
-        env={
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 3
-    assert json.loads(result.stdout)["error"]["code"] == "AUTH_FAILED"
-    combined = result.stdout + result.stderr + repr(result.exception)
-    assert "sentinel-session-secret" not in combined
-
-
-def test_unexpected_error_is_generic_and_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    _FakeUsers.error = RuntimeError("sentinel-session-secret")
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "whoami", "--output", "json"],
-        env={
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "DICEHUB_ERROR"
-    combined = result.stdout + result.stderr + _exception_chain_text(result.exception)
-    assert "sentinel-session-secret" not in combined
-
-
-def test_text_output_escapes_terminal_controls(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    _FakeUsers.user = User(user_id="42\n", username="ros\x1b]8;;spoof\x07")
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "whoami", "--output", "text"],
-        env={
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
     assert result.exit_code == 0
     assert result.stdout == r"ros\x1b]8;;spoof\x07 (42\n)" + "\n"
-    assert "\x1b" not in result.stdout
-
-
-def test_url_cannot_be_overridden_on_command_line() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "whoami", "--url", "https://attacker.example"],
-        env={
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 2
-    assert "sentinel-session-secret" not in result.stdout + result.stderr
-
-
-def test_auth_status_rejects_ambiguous_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--output", "json"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_SESSION_COOKIE": "must-not-be-used",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 2
-    assert result.stderr == ""
-    assert result.stdout.count("\n") == 1
-    assert json.loads(result.stdout)["error"] == {
-        "code": "CONFIGURATION_ERROR",
-        "message": "DICEHUB_API_KEY and DICEHUB_SESSION_COOKIE are mutually exclusive.",
-        "retryable": False,
-    }
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-    assert "must-not-be-used" not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
-    ("api_key", "expected_exit_code", "expected_error"),
+    ("command", "env", "missing"),
     [
-        (
-            None,
-            3,
-            {
-                "code": "AUTH_REQUIRED",
-                "message": "DICEHUB_API_KEY is required.",
-                "retryable": False,
-            },
-        ),
-        (
-            "",
-            2,
-            {
-                "code": "CONFIGURATION_ERROR",
-                "message": ("DICEHUB_API_KEY and DICEHUB_SESSION_COOKIE are mutually exclusive."),
-                "retryable": False,
-            },
-        ),
+        ("whoami", {"DICEHUB_API_KEY": _KEY}, "DICEHUB_SESSION_COOKIE"),
+        ("status", {"DICEHUB_SESSION_COOKIE": _COOKIE}, "DICEHUB_API_KEY"),
+        ("whoami", {"DICEHUB_API_KEY": _KEY, "DICEHUB_SESSION_COOKIE": _COOKIE}, None),
+        ("status", {"DICEHUB_API_KEY": _KEY, "DICEHUB_SESSION_COOKIE": _COOKIE}, None),
+        ("status", {"DICEHUB_API_KEY": "", "DICEHUB_SESSION_COOKIE": _COOKIE}, None),
     ],
 )
-def test_auth_status_requires_api_key_without_session_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-    api_key: str | None,
-    expected_exit_code: int,
-    expected_error: dict[str, object],
+def test_requires_exact_credential(
+    client: MagicMock, command: str, env: dict[str, str], missing: str | None
 ) -> None:
-    monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    environment = {
-        "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-        "DICEHUB_URL": "https://dicehub.test",
+    result = runner.invoke(app, ["auth", command], env=env)
+    client.assert_not_called()
+    assert _output(result, 3 if missing else 2)["error"] == {
+        "code": "AUTH_REQUIRED" if missing else "CONFIGURATION_ERROR",
+        "message": f"{missing} is required."
+        if missing
+        else "DICEHUB_API_KEY and DICEHUB_SESSION_COOKIE are mutually exclusive.",
+        "retryable": False,
     }
-    if api_key is not None:
-        environment["DICEHUB_API_KEY"] = api_key
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--output", "json"],
-        env=environment,
-    )
-
-    assert result.exit_code == expected_exit_code
-    assert result.stderr == ""
-    assert json.loads(result.stdout)["error"] == expected_error
-    assert "sentinel-session-secret" not in result.stdout + result.stderr
 
 
-def test_auth_status_uses_hosted_origin_by_default_and_redacts_key(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("command", ["whoami", "status"])
+@pytest.mark.parametrize("unexpected", [False, True])
+def test_auth_failure_is_structured_and_redacted(
+    client: MagicMock, command: str, unexpected: bool
 ) -> None:
-    monkeypatch.delenv("DICEHUB_URL", raising=False)
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
+    services = client.return_value.__enter__.return_value
+    if command == "whoami":
+        call = services.users.me
+        env = {"DICEHUB_SESSION_COOKIE": _COOKIE}
+    else:
+        call = services.auth.context
+        env = {"DICEHUB_API_KEY": _KEY}
+    call.side_effect = (
+        RuntimeError(_KEY + _COOKIE)
+        if unexpected
+        else AuthenticationError("dicehub authentication failed.")
+    )
+    result = runner.invoke(app, ["auth", command], env=env)
+    call.assert_called_once_with()
+    error = _output(result, 1 if unexpected else 3)["error"]
+    assert error["code"] == ("DICEHUB_ERROR" if unexpected else "AUTH_FAILED")
+
+
+@pytest.mark.parametrize(
+    ("command", "option"),
+    [("status", "--api-key"), ("whoami", "--session-cookie"), ("status", "--url")],
+)
+def test_rejects_sensitive_options(client: MagicMock, command: str, option: str) -> None:
+    env = {"DICEHUB_SESSION_COOKIE": _COOKIE} if command == "whoami" else {"DICEHUB_API_KEY": _KEY}
     result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--output", "json"],
-        env={"DICEHUB_API_KEY": "sentinel-api-key"},
+        app, ["auth", command, option, "private-value", "--output", "json"], env=env
     )
-
-    assert result.exit_code == 0
-    assert result.stderr == ""
-    assert _FakeClient.base_urls == ["https://dicehub.com"]
-    assert json.loads(result.stdout)["data"] == {"identity_mode": "API_KEY"}
-    assert "sentinel-api-key" not in result.stdout + result.stderr + repr(result.exception)
-
-
-def test_auth_status_failure_is_structured_and_redacted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    _FakeAuth.error = AuthenticationError("dicehub authentication failed.")
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--output", "json"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 3
-    assert result.stderr == ""
-    assert json.loads(result.stdout)["error"]["code"] == "AUTH_FAILED"
-    assert "sentinel-api-key" not in result.stdout + result.stderr + repr(result.exception)
-
-
-def test_auth_status_unexpected_error_is_generic_and_redacted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(auth_commands, "Client", _FakeClient)
-    _FakeAuth.error = RuntimeError("sentinel-api-key")
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--output", "json"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 1
-    assert result.stderr == ""
-    assert json.loads(result.stdout)["error"]["code"] == "DICEHUB_ERROR"
-    assert "sentinel-api-key" not in (
-        result.stdout + result.stderr + _exception_chain_text(result.exception)
-    )
-
-
-def test_api_key_cannot_be_supplied_on_command_line() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--api-key", "sentinel-api-key"],
-        env={"DICEHUB_URL": "https://dicehub.test"},
-    )
-
-    assert result.exit_code == 2
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-
-
-def test_auth_status_url_cannot_be_overridden_on_command_line() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["auth", "status", "--url", "https://attacker.example"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 2
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-
-
-def test_auth_status_help_exposes_no_credential_or_url_options() -> None:
-    result = runner.invoke(cli_module.app, ["auth", "status", "--help"])
-
-    assert result.exit_code == 0
-    assert "--api-key" not in result.stdout
-    assert "--url" not in result.stdout
-
-
-def test_registered_commands_have_no_credential_or_url_options() -> None:
-    command = get_command(cli_module.app)
-    assert isinstance(command, TyperGroup)
-
-    expected_commands = {
-        "app": {"create", "update", "delete", "list", "get", "get-by-route"},
-        "group": {"list", "get", "get-by-route", "update"},
-        "project": {"list", "get", "get-by-route", "create", "update", "move", "delete"},
-        "template": {"list", "get", "get-by-route"},
-    }
-    for group_name, names in expected_commands.items():
-        group = command.commands[group_name]
-        assert isinstance(group, TyperGroup)
-        assert names <= set(group.commands)
-
-    pending: list[TyperCommand | TyperGroup] = [command]
-    forbidden = {"--api-key", "--session-cookie", "--url"}
-    while pending:
-        current = pending.pop()
-        for parameter in current.params:
-            if isinstance(parameter, TyperOption):
-                assert not forbidden.intersection((*parameter.opts, *parameter.secondary_opts)), (
-                    current.name
-                )
-        if isinstance(current, TyperGroup):
-            for child in current.commands.values():
-                assert isinstance(child, (TyperCommand, TyperGroup))
-                pending.append(child)
+    client.assert_not_called()
+    assert _output(result, 2)["error"]["code"] == "USAGE_ERROR"
