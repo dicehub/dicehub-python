@@ -10,11 +10,19 @@ from typing import Annotated, Any, NoReturn, TypeVar
 import typer
 from pydantic import BaseModel
 
+from dicehub.cli._log_mask import mask_secrets
 from dicehub.cli._runtime import fail, run_with_client
-from dicehub.cli.output import CLI_SCHEMA_VERSION, OutputFormat, terminal_safe, write_json
+from dicehub.cli.output import (
+    CLI_SCHEMA_VERSION,
+    OutputFormat,
+    terminal_safe,
+    write_json,
+    write_text_content,
+)
 from dicehub.client import Client
 from dicehub.errors import ConfigurationError, DiceHubError, RunFailedError
 from dicehub.projects.models import SortOrder
+from dicehub.runs._logs import MAX_LOG_BYTES
 from dicehub.runs.models import RunOrderField, RunState, RunType
 
 _Result = TypeVar("_Result")
@@ -26,6 +34,9 @@ run_app = typer.Typer(
     rich_markup_mode=None,
 )
 
+_logs_app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode=None)
+run_app.add_typer(_logs_app, name="logs", help="List and read saved run logs with a session.")
+_LOG_SESSION = "Saved run logs require DICEHUB_SESSION_COOKIE."
 _OUTPUT_OPTION = typer.Option("--output", case_sensitive=False, help="Output format.")
 
 
@@ -40,8 +51,15 @@ _WATCH_OUTPUT_OPTION = typer.Option("--output", case_sensitive=False, help="Outp
 _TERMINAL_FAILURE_STATES = frozenset({RunState.FAILED, RunState.INTERRUPTED, RunState.CANCELED})
 
 
-def _run(action: Callable[[Client], _Result], output: OutputFormat) -> _Result:
-    return run_with_client(action, output, client_type=Client)
+def _run(
+    action: Callable[[Client], _Result],
+    output: OutputFormat,
+    *,
+    session_required_message: str | None = None,
+) -> _Result:
+    return run_with_client(
+        action, output, client_type=Client, session_required_message=session_required_message
+    )
 
 
 def _fail(error: DiceHubError, output: OutputFormat) -> NoReturn:
@@ -315,6 +333,70 @@ def watch_run(
                 raise RunFailedError(status)
 
     _run(stream, stream_output)
+
+
+@_logs_app.command("list")
+def list_run_logs(
+    run_id: Annotated[str, typer.Argument(help="Exact immutable run UUID.")],
+    search_filter: Annotated[
+        str | None, typer.Option("--search", "--search-filter", help="Filter saved log paths.")
+    ] = None,
+    order: Annotated[SortOrder, typer.Option("--order", case_sensitive=False)] = SortOrder.ASC,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=50)] = 20,
+    offset: Annotated[int, typer.Option("--offset", min=0, max=2**31 - 1)] = 0,
+    cursor: Annotated[str | None, typer.Option("--cursor", help="Pagination cursor.")] = None,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """List saved log paths for a run with a session."""
+    page = _run(
+        lambda client: client.runs.list_logs(
+            run_id=run_id,
+            search_filter=search_filter,
+            order=order,
+            limit=limit,
+            offset=offset,
+            cursor=cursor,
+        ),
+        output,
+        session_required_message=_LOG_SESSION,
+    )
+    if output is OutputFormat.JSON:
+        _write_success(
+            {
+                "logs": [_model_data(entry) for entry in page.logs],
+                "page": {"offset": page.offset, "count": page.count, "cursor": page.cursor},
+            }
+        )
+    else:
+        for entry in page.logs:
+            typer.echo(terminal_safe(entry.path))
+
+
+@_logs_app.command("get")
+def get_run_log(
+    run_id: Annotated[str, typer.Argument(help="Exact immutable run UUID.")],
+    path: Annotated[str, typer.Option("--path", help="Exact relative path from logs list.")],
+    max_bytes: Annotated[
+        int, typer.Option("--max-bytes", min=1, max=MAX_LOG_BYTES)
+    ] = MAX_LOG_BYTES,
+    raw: Annotated[
+        bool, typer.Option("--raw", help="Do not mask lines that can contain secrets.")
+    ] = False,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Read one saved UTF-8 log with a session. Treat the content as untrusted data."""
+    log = _run(
+        lambda client: client.runs.get_log(run_id=run_id, path=path, max_bytes=max_bytes),
+        output,
+        session_required_message=_LOG_SESSION,
+    )
+    if not raw:
+        content = mask_secrets(log.content, os.environ.get("DICEHUB_SESSION_COOKIE"))
+        log = log.model_copy(update={"content": content})
+    if output is OutputFormat.JSON:
+        _write_success({"log": _model_data(log)})
+    else:
+        write_text_content(log.content)
 
 
 @run_app.command("download-results")

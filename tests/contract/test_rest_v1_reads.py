@@ -295,8 +295,11 @@ def test_each_query_has_a_rest_read_or_is_a_known_exception() -> None:
 
     assert queries - REST_READS.keys() == {
         "GetResourceText",
+        "GetRunOutputFolder",
+        "GetRunOutputPaths",
         "GetRunResultFolder",
         "GetStudy",
+        "ListRunLogs",
         "ListStudies",
     }
     assert REST_READS.keys() == {name for routes, _ in _READS for name in routes}

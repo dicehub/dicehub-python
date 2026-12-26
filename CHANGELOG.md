@@ -13,6 +13,13 @@
 - Add `configs.set_default()` to both clients and the CLI command `config set-default`. They select
   the default configuration of an app and require a session.
 - Add the CLI commands `file list` and `file download` for the result files of a run.
+- Add `runs.list_logs()` and `runs.get_log()` to both clients and the CLI commands `run logs list`
+  and `run logs get`. They read saved logs, also for study runs, and require a session. The CLI
+  replaces lines that can contain secrets; `--raw` shows the original text.
+- Add `runs.get_result_folder()` to both clients. It returns the storage folder with the result files
+  of an ordinary or study run.
+- Keep tabs and line breaks in the text output of `resource get-text` and `config content get-text`.
+  Before, the output was one line with escaped line breaks.
 - Add the CLI commands `resource get-by-key`, `get-text`, `create-text`, and `set-text`, and the
   aliases `files` and `resources`.
 - Add the CLI commands `config content set-values` and `config import-geometry`.

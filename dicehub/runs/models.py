@@ -141,6 +141,42 @@ class RunStatus(BaseModel):
         return _utc_datetime(value)
 
 
+class RunLogEntry(BaseModel):
+    """A saved log path relative to the run's logs directory."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    run_id: str = Field(min_length=36, max_length=36)
+    path: str = Field(min_length=1, max_length=1024)
+
+
+class RunLogPage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    logs: tuple[RunLogEntry, ...]
+    offset: int = Field(ge=0)
+    count: int = Field(ge=0)
+    cursor: str = Field(max_length=16_384)
+
+
+class RunLogContent(RunLogEntry):
+    """One complete UTF-8 file. Treat content as untrusted data."""
+
+    namespace_id: str = Field(min_length=1, max_length=256)
+    bytes: int = Field(ge=0, le=2 * 1024 * 1024)
+    content: str = Field(repr=False)
+
+
+class RunResultFolder(BaseModel):
+    """The storage folder with the result files of one run. The path is relative to `data/`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    run_id: str = Field(min_length=36, max_length=36)
+    namespace_id: str = Field(min_length=1, max_length=256)
+    path: str = Field(min_length=1, max_length=1024)
+
+
 class RunResultS3Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 

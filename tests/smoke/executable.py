@@ -12,6 +12,8 @@ COMMANDS = (
     ("auth", "status"),
     ("project", "members"),
     ("run", "watch"),
+    ("run", "logs", "list"),
+    ("run", "logs", "get"),
     ("run", "start"),
 )
 

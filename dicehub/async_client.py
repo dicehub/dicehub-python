@@ -61,7 +61,7 @@ class AsyncClient:
         self.groups = AsyncGroupsService(executor, identity_mode=expected_identity_mode)
         self.projects = AsyncProjectsService(executor, identity_mode=expected_identity_mode)
         self.resources = AsyncResourcesService(executor)
-        self.runs = AsyncRunsService(executor)
+        self.runs = AsyncRunsService(executor, identity_mode=expected_identity_mode)
         self.storage = AsyncStorageService(executor)
         self.studies = AsyncStudiesService(executor)
         self.teams = AsyncTeamsService(executor)

@@ -8,6 +8,7 @@ from pydantic import BaseModel, SecretStr
 
 from dicehub._core.graphql import GraphQLExecutor
 from dicehub._core.status import raise_for_status
+from dicehub.auth.models import IdentityMode
 from dicehub.errors import (
     ConfigurationError,
     GraphQLError,
@@ -36,6 +37,7 @@ from dicehub.runs._graphql import (
     StartRunData,
     StopRunData,
 )
+from dicehub.runs._log_service import RunLogReads
 from dicehub.runs._machine_types import (
     LIST_MACHINE_PRICES_QUERY,
     LIST_MACHINE_TYPES_QUERY,
@@ -99,9 +101,15 @@ _TERMINAL_FAILURE_STATES = frozenset({RunState.FAILED, RunState.INTERRUPTED, Run
 _TERMINAL_STATES = _TERMINAL_FAILURE_STATES | {RunState.FINISHED, RunState.STOPPED}
 
 
-class RunsService:
-    def __init__(self, graphql: GraphQLExecutor) -> None:
+class RunsService(RunLogReads):
+    def __init__(
+        self,
+        graphql: GraphQLExecutor,
+        *,
+        identity_mode: IdentityMode | None = None,
+    ) -> None:
         self._graphql = graphql
+        self._identity_mode = identity_mode
 
     def list_machine_types(self) -> tuple[MachineType, ...]:
         result = self._graphql.execute(

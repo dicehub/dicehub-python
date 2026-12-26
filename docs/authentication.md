@@ -20,9 +20,10 @@ Pass exactly one credential to `dicehub.Client`:
 - `session_cookie` is the explicit browser-session credential for SDK operations that support a
   signed-in user.
 
-Normal CLI resource commands require `DICEHUB_API_KEY`. Only `dicehub api-key`,
-`dicehub auth whoami`, top-level group creation, group move, and project move use
-`DICEHUB_SESSION_COOKIE`.
+CLI resource and storage commands accept either credential. Use `DICEHUB_SESSION_COOKIE`
+for `dicehub api-key`, `dicehub auth whoami`, top-level group creation, group move,
+project move and [saved run logs](runs.md#saved-logs). Leave `DICEHUB_API_KEY` unset for
+these commands.
 
 The client rejects missing or ambiguous credentials, unsafe origins, invalid credential bytes, and
 redirects. It ignores proxy-related environment variables and does not expose response bodies or

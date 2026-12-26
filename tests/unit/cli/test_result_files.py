@@ -10,7 +10,9 @@ from typer.testing import CliRunner
 
 from dicehub.cli.app import app
 from dicehub.cli.commands import config, resource
+from dicehub.errors import ProtocolError
 from dicehub.resources import Resource, ResourcePage, ResourceType
+from dicehub.runs import RunResultFolder
 from dicehub.storage import DownloadReceipt
 
 runner = CliRunner()
@@ -37,8 +39,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     monkeypatch.setattr(resource, "Client", constructor)
     monkeypatch.setattr(config, "Client", constructor)
     fake: MagicMock = constructor.return_value.__enter__.return_value
-    fake.runs.get.return_value.run_id = RUN
-    fake.runs.get.return_value.namespace_id = "42"
+    fake.runs.get_result_folder.return_value = RunResultFolder(
+        run_id=RUN, namespace_id="42", path=ROOT
+    )
     fake.resources.get.return_value = _entry()
     return fake
 
@@ -49,7 +52,7 @@ def test_result_listing_uses_run_namespace_and_relative_paths(client: MagicMock)
     )
     result = runner.invoke(app, ["files", "ls", "--run-id", RUN, "--offset", "1", "--limit", "3"])
     assert result.exit_code == 0, result.stdout
-    client.runs.get.assert_called_once_with(run_id=RUN)
+    client.runs.get_result_folder.assert_called_once_with(run_id=RUN)
     client.resources.list.assert_called_once_with(
         namespace_id="42", path=ROOT, recursive=True, offset=1, limit=3, cursor=None
     )
@@ -64,6 +67,20 @@ def test_result_listing_uses_run_namespace_and_relative_paths(client: MagicMock)
         ],
         "page": {"offset": 1, "count": 2, "cursor": "next"},
     }
+
+
+def test_study_run_lists_the_study_folder(client: MagicMock) -> None:
+    folder = f"config/7/studies/{FILE}/results/solving"
+    client.runs.get_result_folder.return_value = RunResultFolder(
+        run_id=RUN, namespace_id="42", path=folder
+    )
+    client.resources.list.return_value = ResourcePage(
+        resources=(_entry(f"data/{folder}/logs/a.log"),), offset=0, count=1, cursor=""
+    )
+    result = runner.invoke(app, ["file", "list", "--run-id", RUN])
+    assert result.exit_code == 0, result.stdout
+    assert client.resources.list.call_args.kwargs["path"] == folder
+    assert json.loads(result.stdout)["data"]["files"][0]["path"] == "logs/a.log"
 
 
 @pytest.mark.parametrize(
@@ -87,8 +104,8 @@ def test_bad_listing_never_returns_partial_data(
     assert "output.csv" not in result.stdout
 
 
-def test_different_run_rejected_before_listing(client: MagicMock) -> None:
-    client.runs.get.return_value.run_id = FILE
+def test_folder_error_stops_before_listing(client: MagicMock) -> None:
+    client.runs.get_result_folder.side_effect = ProtocolError("Different run.")
     result = runner.invoke(app, ["file", "list", "--run-id", RUN])
     assert result.exit_code != 0
     client.resources.list.assert_not_called()
@@ -152,9 +169,9 @@ def test_resource_text_and_lookup(client: MagicMock, tmp_path: Path) -> None:
     )
     assert result.exit_code == 0 and "private" not in result.stdout
     client.resources.set_text.assert_called_once_with(resource_id=FILE, content="private\n")
-    client.resources.get_text.return_value = "ok\x1b\n"
+    client.resources.get_text.return_value = "a:\n\tok\x1b\r\n"
     result = runner.invoke(app, ["resource", "get-text", FILE, "--output", "text"])
-    assert result.exit_code == 0 and result.stdout == "ok\\x1b\\n\n"
+    assert result.exit_code == 0 and result.stdout == "a:\n\tok\\x1b\n"
     client.resources.get_by_key.return_value = _entry()
     result = runner.invoke(app, ["resource", "get-by-key", "42", KEY[5:]])
     assert json.loads(result.stdout)["data"]["resource"]["resource_id"] == FILE

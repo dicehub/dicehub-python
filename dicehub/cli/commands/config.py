@@ -9,7 +9,13 @@ from pydantic import BaseModel
 
 from dicehub.cli._runtime import fail, run_with_client
 from dicehub.cli.commands._config_files import download_file, read_updates, read_utf8, upload_file
-from dicehub.cli.output import CLI_SCHEMA_VERSION, OutputFormat, terminal_safe, write_json
+from dicehub.cli.output import (
+    CLI_SCHEMA_VERSION,
+    OutputFormat,
+    terminal_safe,
+    write_json,
+    write_text_content,
+)
 from dicehub.client import Client
 from dicehub.configs.models import ConfigContentArea
 from dicehub.errors import ConfigurationError
@@ -266,7 +272,7 @@ def get_config_text(
     if output is OutputFormat.JSON:
         _write_success({"config_id": config_id, "path": path, "content": content})
     else:
-        typer.echo(terminal_safe(content))
+        write_text_content(content)
 
 
 @content_app.command("set-text")

@@ -9,7 +9,13 @@ import typer
 from pydantic import BaseModel
 
 from dicehub.cli._runtime import fail, run_with_client
-from dicehub.cli.output import CLI_SCHEMA_VERSION, OutputFormat, terminal_safe, write_json
+from dicehub.cli.output import (
+    CLI_SCHEMA_VERSION,
+    OutputFormat,
+    terminal_safe,
+    write_json,
+    write_text_content,
+)
 from dicehub.client import Client
 from dicehub.errors import ConfigurationError, ProtocolError
 from dicehub.resources._validation import MAX_TEXT_BYTES
@@ -161,7 +167,7 @@ def get_resource_text(
     if output is OutputFormat.JSON:
         _write_success({"content": content})
     else:
-        typer.echo(terminal_safe(content))
+        write_text_content(content)
 
 
 def _read_text(source: Path) -> str:

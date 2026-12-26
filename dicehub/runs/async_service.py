@@ -9,6 +9,7 @@ from pydantic import BaseModel, SecretStr
 
 from dicehub._core.async_graphql import AsyncGraphQLExecutor
 from dicehub._core.status import raise_for_status
+from dicehub.auth.models import IdentityMode
 from dicehub.errors import (
     ConfigurationError,
     GraphQLError,
@@ -37,6 +38,7 @@ from dicehub.runs._graphql import (
     StartRunData,
     StopRunData,
 )
+from dicehub.runs._log_service import AsyncRunLogReads
 from dicehub.runs._machine_types import (
     LIST_MACHINE_PRICES_QUERY,
     LIST_MACHINE_TYPES_QUERY,
@@ -88,9 +90,15 @@ WireModelT = TypeVar("WireModelT", bound=BaseModel)
 _AMBIGUOUS_MUTATION_ERRORS = (TransportError, HTTPError, GraphQLError, ProtocolError)
 
 
-class AsyncRunsService:
-    def __init__(self, graphql: AsyncGraphQLExecutor) -> None:
+class AsyncRunsService(AsyncRunLogReads):
+    def __init__(
+        self,
+        graphql: AsyncGraphQLExecutor,
+        *,
+        identity_mode: IdentityMode | None = None,
+    ) -> None:
         self._graphql = graphql
+        self._identity_mode = identity_mode
 
     async def list_machine_types(self) -> tuple[MachineType, ...]:
         result = await self._graphql.execute(

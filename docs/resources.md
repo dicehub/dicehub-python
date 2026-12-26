@@ -189,8 +189,8 @@ The server remains the authority for scope and permission checks.
 Use `file list` to get entries relative to one run's result directory. The CLI gets the run
 namespace and requests one recursive resource page. It checks the namespace, result path,
 page bounds, and duplicate file IDs and paths. Folders and channels count toward the page size.
-The list can be empty for a run of a study, because the results of a study are in the folder of
-its configuration. Use `dicehub run download-results` for such a run.
+For a run of a study, the CLI uses the study folder after the run ends. This needs `VIEW_RUN`. See
+[result folder](runs.md#result-folder).
 
 ```bash
 dicehub file list --run-id "$DICEHUB_RUN_ID" --limit 20
@@ -225,7 +225,8 @@ dicehub resource delete "$DICEHUB_RESOURCE_ID" --yes --output json
 
 The alias `resources` also works. Text writes require `--yes`. Use a UTF-8 file
 or `--file -` with piped input. The limit is 2 MiB. A create operation can replace the resource
-at that path. Use JSON for the original content. Text output escapes control characters.
+at that path. Use JSON for the original content. Text output keeps
+tabs and line breaks, and escapes other control characters.
 
 `resource list` uses `--path`, `--type`, `--recursive`, `--offset`, `--limit`, and `--cursor`.
 `resource upload` and `resource download` accept an optional `--max-bytes`. Download refuses an

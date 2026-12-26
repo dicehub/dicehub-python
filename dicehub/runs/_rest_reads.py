@@ -4,7 +4,9 @@ from dicehub._core.rest_v1 import PAGE, RestRead
 from dicehub.runs._graphql import GetRunData, GetRunStatusData, ListRunsData
 from dicehub.runs._machine_types import ListMachinePricesData, ListMachineTypesData
 
-# GetRunResultFolder stays on GraphQL. It is one step of the S3 credential request.
+# These operations stay on GraphQL:
+# - GetRunResultFolder is one step of the S3 credential request.
+# - GetRunOutputFolder, GetRunOutputPaths, and ListRunLogs find result files and saved logs.
 REST_READS = {
     "ListRuns": RestRead(
         "namespaces/{namespaceId}/runs",

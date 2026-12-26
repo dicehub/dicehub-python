@@ -176,6 +176,7 @@ dicehub config content delete \
 ```
 
 Text is read from a local UTF-8 file for `set-text`; it is never accepted as a command argument.
+With `--output text`, `get-text` keeps tabs and line breaks, and escapes other control characters.
 Downloads require an explicit destination and refuse to overwrite it unless `--overwrite` is set.
 Content deletion is permanent, accepts files or subtrees, and requires `--yes`.
 

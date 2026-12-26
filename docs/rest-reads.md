@@ -38,7 +38,8 @@ with status 404. The SDK never repeats a failed REST read through GraphQL.
 | `runs.status()`, `runs.wait()`, and `runs.watch()` | REST v1 |
 | `configs.get_text()` | REST v1 |
 | `resources.get_text()` | GraphQL |
-| `runs.get_result_s3_credentials()` | GraphQL |
+| `runs.get_result_s3_credentials()` and `runs.get_result_folder()` | GraphQL |
+| `runs.list_logs()` and `runs.get_log()` | GraphQL to find the run; other requests can use REST v1 |
 | All `studies` methods | GraphQL |
 | File uploads and downloads | REST v1, also without this option |
 | Other methods that change records | GraphQL |

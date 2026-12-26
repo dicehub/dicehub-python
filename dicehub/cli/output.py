@@ -41,3 +41,10 @@ def terminal_safe(value: str) -> str:
     return "".join(
         character if character.isprintable() else ascii(character)[1:-1] for character in value
     )
+
+
+def write_text_content(value: str) -> None:
+    """Write file content. Keep tabs and line breaks, and escape other control characters."""
+    lines = value.replace("\r\n", "\n").split("\n")
+    text = "\n".join("\t".join(map(terminal_safe, line.split("\t"))) for line in lines)
+    typer.echo(text, nl=not text.endswith("\n"))

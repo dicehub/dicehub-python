@@ -61,7 +61,7 @@ class Client:
         self.groups = GroupsService(executor, identity_mode=expected_identity_mode)
         self.projects = ProjectsService(executor, identity_mode=expected_identity_mode)
         self.resources = ResourcesService(executor)
-        self.runs = RunsService(executor)
+        self.runs = RunsService(executor, identity_mode=expected_identity_mode)
         self.storage = StorageService(executor)
         self.studies = StudiesService(executor)
         self.teams = TeamsService(executor)

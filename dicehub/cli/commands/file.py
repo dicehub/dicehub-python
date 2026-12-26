@@ -36,13 +36,10 @@ class _Entry(TypedDict):
 def _list_files(
     client: Client, run_id: str, offset: int, limit: int, cursor: str | None
 ) -> tuple[list[_Entry], ResourcePage]:
-    run = client.runs.get(run_id=run_id)
-    if run.run_id != run_id.lower():
-        raise ProtocolError("dicehub returned a different run.")
-    path = f"run/{run.run_id}/result"
+    folder = client.runs.get_result_folder(run_id=run_id)
     page = client.resources.list(
-        namespace_id=run.namespace_id,
-        path=path,
+        namespace_id=folder.namespace_id,
+        path=folder.path,
         recursive=True,
         offset=offset,
         limit=limit,
@@ -54,13 +51,13 @@ def _list_files(
         or (page.resources and page.count < offset + len(page.resources))
     ):
         raise ProtocolError("dicehub returned an invalid result page.")
-    prefix = f"data/{path}/"
+    prefix = f"data/{folder.path}/"
     ids: set[str] = set()
     keys: set[str] = set()
     entries: list[_Entry] = []
     for resource in page.resources:
         if (
-            resource.namespace_id != run.namespace_id
+            resource.namespace_id != folder.namespace_id
             or not resource.key.startswith(prefix)
             or resource.resource_id in ids
             or resource.key in keys
