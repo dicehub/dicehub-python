@@ -6,7 +6,14 @@
   to ten users who are eligible for membership in a group, project, or app.
 - Add the CLI commands `user search`, `user resolve`, and `team get-by-route`, and the `--name` option
   for `group roles`, `project roles`, and `app roles`.
+- Add `configs.set_default()` to both clients and the CLI command `config set-default`. They select
+  the default configuration of an app and require a session.
+- Add the CLI commands `file list` and `file download` for the result files of a run.
+- Add the CLI commands `resource get-by-key`, `get-text`, `create-text`, and `set-text`, and the
+  aliases `files` and `resources`.
 - Add the CLI commands `config content set-values` and `config import-geometry`.
+- Fix storage downloads of CSV, PDF, PNG, JPEG, GIF, WebP, and AVIF files. They raised
+  `ProtocolError` because of the content type.
 - Add `read_api="rest_v1"` to both clients. It sends the read operations to the REST v1 API and keeps
   the same methods, models, and permissions. GraphQL stays the default. The server must provide the
   REST v1 read routes. See `docs/rest-reads.md` for the differences from GraphQL reads.

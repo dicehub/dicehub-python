@@ -105,6 +105,16 @@ mutation UpdateConfig($configId: String!, $name: String, $description: String) {
 }
 """
 
+SET_DEFAULT_CONFIG_MUTATION = """
+mutation SetDefaultConfig($configId: String!) {
+  configs {
+    setDefaultConfig(configId: $configId) {
+      status { succeeded error }
+    }
+  }
+}
+"""
+
 DELETE_CONFIG_MUTATION = """
 mutation DeleteConfig($configId: String!) {
   configs {
@@ -337,6 +347,18 @@ class UpdateConfigData(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     configs: UpdateConfig
+
+
+class SetDefaultConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    set_default_config: DefaultPayload = Field(alias="setDefaultConfig")
+
+
+class SetDefaultConfigData(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    configs: SetDefaultConfig
 
 
 class DeleteConfig(BaseModel):

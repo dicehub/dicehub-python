@@ -4,6 +4,7 @@ from typing import Annotated
 
 import typer
 
+import dicehub.cli.commands.file as file_commands
 from dicehub._version import __version__
 from dicehub.cli._help import configure_help
 from dicehub.cli.commands.api_key import api_key_app
@@ -29,6 +30,9 @@ app.add_typer(auth_app, name="auth", help="Check authentication and identity.")
 app.add_typer(api_key_app, name="api-key", help="Manage API keys and permissions.")
 app.add_typer(app_app, name="app", help="Manage apps and their members.")
 app.add_typer(config_app, name="config", help="Manage configurations and their content.")
+app.add_typer(
+    file_commands.file_app, name="file", help="List and download individual result files."
+)
 app.add_typer(group_app, name="group", help="Manage groups and their members.")
 app.add_typer(project_app, name="project", help="Manage projects and their members.")
 app.add_typer(resource_app, name="resource", help="Manage resources and transfer files.")

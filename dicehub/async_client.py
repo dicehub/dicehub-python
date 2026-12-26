@@ -56,7 +56,7 @@ class AsyncClient:
         self.auth = AsyncAuthService(executor, expected_identity_mode=expected_identity_mode)
         self.api_keys = AsyncApiKeysService(executor, identity_mode=expected_identity_mode)
         self.apps = AsyncAppsService(executor)
-        self.configs = AsyncConfigsService(executor)
+        self.configs = AsyncConfigsService(executor, identity_mode=expected_identity_mode)
         self.groups = AsyncGroupsService(executor, identity_mode=expected_identity_mode)
         self.projects = AsyncProjectsService(executor, identity_mode=expected_identity_mode)
         self.resources = AsyncResourcesService(executor)

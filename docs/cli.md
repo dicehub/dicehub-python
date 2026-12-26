@@ -125,6 +125,7 @@ Current commands:
 - `dicehub app members remove APP_ID MEMBER_ID --yes`: remove a direct member.
 - `dicehub config list APP_ID`: list configuration metadata visible inside one app.
 - `dicehub config get CONFIG_ID`: resolve one configuration by immutable ID.
+- `dicehub config set-default CONFIG_ID --yes` selects the app default with a session and `EDIT_APP`.
 - `dicehub config create APP_ID`: create a configuration in one app.
 - `dicehub config update CONFIG_ID`: update a configuration's name or description.
 - `dicehub config delete CONFIG_ID --yes`: delete an entire non-default configuration.
@@ -138,6 +139,12 @@ Current commands:
 - `dicehub config content delete CONFIG_ID PATH --area AREA --yes`: delete content permanently.
 - `dicehub resource list NAMESPACE_ID`: list generic resource metadata below `data/`.
 - `dicehub resource get RESOURCE_ID`: resolve one generic resource by immutable ID.
+- `dicehub resource get-by-key NAMESPACE_ID PATH` resolves a resource by path.
+- `dicehub resource get-text RESOURCE_ID` reads UTF-8 content.
+- `dicehub resource create-text --namespace-id ID --path PATH --file SOURCE --yes` creates or replaces text.
+- `dicehub resource set-text RESOURCE_ID --file SOURCE --yes` replaces text by ID.
+- `dicehub file list --run-id RUN_ID` lists result entries for one run.
+- `dicehub file download FILE_ID --destination PATH` downloads one entry to a new file.
 - `dicehub resource upload NAMESPACE_ID PATH SOURCE`: upload one local binary file.
 - `dicehub resource download NAMESPACE_ID PATH DESTINATION`: download one binary file locally.
 - `dicehub resource delete RESOURCE_ID --yes`: delete one generic resource by immutable ID.
@@ -396,6 +403,10 @@ already be gone; reconcile that exact ID with an independently authorized identi
 replay the command blindly.
 
 ### Generic resources and storage
+
+See [resources and storage](resources.md) for aliases, piped text input, result paths, and
+transfer limits. The `file` command uses `--destination` for the local path. The `--output`
+option selects JSON or text.
 
 The singular `resource` command lists and resolves generic resources below the namespace `data/`
 root. It also uploads and downloads binary files through the fixed storage route:

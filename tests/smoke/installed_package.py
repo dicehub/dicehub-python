@@ -32,7 +32,8 @@ COMMANDS = {
     ("api-key",): ("list", "get", "permissions", "create", "update", "revoke"),
     ("app",): ("create", "update", "delete", "get-by-route", "roles", "members"),
     ("app", "members"): ("list-users", "list-teams", "add", "update", "remove"),
-    ("config",): ("create", "delete", "list", "get", "import-geometry"),
+    ("config",): ("create", "delete", "list", "get", "import-geometry", "set-default"),
+    ("file",): ("list", "download"),
     ("group",): (
         "list",
         "get",

@@ -106,6 +106,27 @@ def create_config(
         _write_config_text(config)
 
 
+@config_app.command("set-default")
+def set_default_config(
+    config_id: Annotated[str, typer.Argument(help="Exact configuration ID.")],
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm the change.")] = False,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Select the default configuration for its app using a session."""
+    if not yes:
+        fail(ConfigurationError("Selecting a default config requires --yes."), output)
+    run_with_client(
+        lambda client: client.configs.set_default(config_id=config_id),
+        output,
+        client_type=Client,
+        session_required_message="Selecting a default config requires DICEHUB_SESSION_COOKIE.",
+    )
+    if output is OutputFormat.JSON:
+        _write_success({"config_id": config_id})
+    else:
+        typer.echo(f"Selected default config {terminal_safe(config_id)}.")
+
+
 @config_app.command("update")
 def update_config(
     config_id: Annotated[str, typer.Argument(help="Exact config ID.")],

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from dicehub._core.async_graphql import AsyncGraphQLExecutor
 from dicehub._core.status import raise_for_status
+from dicehub.auth.models import IdentityMode
 from dicehub.configs._graphql import (
     CREATE_CONFIG_MUTATION,
     DELETE_CONFIG_CONTENT_MUTATION,
@@ -19,6 +20,7 @@ from dicehub.configs._graphql import (
     LIST_CONFIGS_QUERY,
     SET_CONFIG_TEXT_MUTATION,
     SET_CONFIG_VALUES_MUTATION,
+    SET_DEFAULT_CONFIG_MUTATION,
     UPDATE_CONFIG_MUTATION,
     CreateConfigData,
     DeleteConfigContentData,
@@ -30,6 +32,7 @@ from dicehub.configs._graphql import (
     ListConfigsData,
     SetConfigTextData,
     SetConfigValuesData,
+    SetDefaultConfigData,
     UpdateConfigData,
 )
 from dicehub.configs._validation import (
@@ -81,8 +84,11 @@ _MAX_TEXT_RESPONSE_BYTES = 13 * 1024 * 1024
 
 
 class AsyncConfigsService:
-    def __init__(self, graphql: AsyncGraphQLExecutor) -> None:
+    def __init__(
+        self, graphql: AsyncGraphQLExecutor, *, identity_mode: IdentityMode | None = None
+    ) -> None:
         self._graphql = graphql
+        self._identity_mode = identity_mode
 
     async def list(
         self,
@@ -182,6 +188,20 @@ class AsyncConfigsService:
             },
         )
         raise_for_status(response.configs.update_config.status)
+
+    async def set_default(self, *, config_id: str) -> None:
+        """Select the default configuration for its app using a session."""
+        if self._identity_mode is not IdentityMode.SESSION:
+            raise ConfigurationError(
+                "Selecting a default config requires session-cookie authentication."
+            )
+        response = await self._execute_mutation(
+            response_type=SetDefaultConfigData,
+            operation_name="SetDefaultConfig",
+            query=SET_DEFAULT_CONFIG_MUTATION,
+            variables={"configId": validated_id(config_id, "config ID")},
+        )
+        raise_for_status(response.configs.set_default_config.status)
 
     async def delete(self, *, config_id: str) -> None:
         response = await self._execute_mutation(

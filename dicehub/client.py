@@ -56,7 +56,7 @@ class Client:
         self.auth = AuthService(executor, expected_identity_mode=expected_identity_mode)
         self.api_keys = ApiKeysService(executor, identity_mode=expected_identity_mode)
         self.apps = AppsService(executor)
-        self.configs = ConfigsService(executor)
+        self.configs = ConfigsService(executor, identity_mode=expected_identity_mode)
         self.groups = GroupsService(executor, identity_mode=expected_identity_mode)
         self.projects = ProjectsService(executor, identity_mode=expected_identity_mode)
         self.resources = ResourcesService(executor)
