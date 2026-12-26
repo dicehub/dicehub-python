@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 - 2026-12-26
 
 - Add `client.studies` to both clients and the CLI commands `study start`, `list`, `get`, `status`,
   `wait`, and `stop`. A study runs several stages of a numbered configuration.
