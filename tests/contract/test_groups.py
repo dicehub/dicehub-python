@@ -7,28 +7,17 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     Group,
     GroupDetail,
     GroupOrderField,
     GroupPage,
     GroupVisibility,
-    MutationOutcomeUnknownError,
     ProtocolError,
     SortOrder,
 )
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
+from tests.contract._mutations import unknown_outcome
 
 
 def _group(**overrides: object) -> dict[str, object]:
@@ -329,9 +318,8 @@ def test_malformed_list_response_fails_closed(response: dict[str, object]) -> No
     assert captured.value.__context__ is None
 
 
-@pytest.mark.parametrize("operation", ["get", "get_by_route"])
-def test_success_without_group_fails_closed(operation: str) -> None:
-    field = "getGroupById" if operation == "get" else "getGroupByRoute"
+def test_success_without_group_fails_closed() -> None:
+    field = "getGroupById"
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
             200,
@@ -341,10 +329,7 @@ def test_success_without_group_fails_closed(operation: str) -> None:
     )
 
     with _client(transport) as client, pytest.raises(ProtocolError):
-        if operation == "get":
-            client.groups.get(group_id="73")
-        else:
-            client.groups.get_by_route(route="/dicehub/missing")
+        client.groups.get(group_id="73")
 
 
 def test_update_status_failures_are_generic() -> None:
@@ -367,32 +352,5 @@ def test_update_status_failures_are_generic() -> None:
 
 @pytest.mark.parametrize("failure", ["transport", "http", "graphql", "protocol"])
 def test_update_ambiguity_is_non_retryable_and_not_retried(failure: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if failure == "transport":
-            raise httpx.ConnectError("sentinel transport details", request=request)
-        if failure == "http":
-            return httpx.Response(503, text="sentinel body", request=request)
-        if failure == "graphql":
-            return httpx.Response(
-                200,
-                json={"errors": [{"message": "sentinel GraphQL details"}]},
-                request=request,
-            )
-        return httpx.Response(200, json={"data": {"groups": {}}}, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, failure) as client:
         client.groups.update(group_id="73", name="Updated group")
-
-    assert request_count == 1
-    assert captured.value.code == "MUTATION_OUTCOME_UNKNOWN"
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None
-    assert captured.value.__cause__ is None

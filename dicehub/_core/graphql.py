@@ -14,13 +14,7 @@ from dicehub._core.download import (
     validate_complete_range,
     validate_download_type,
 )
-from dicehub._core.rest_v2 import (
-    RestMethod,
-    RestParams,
-    require_rest_success,
-    rest_timeout,
-    validate_rest_path,
-)
+from dicehub._core.status import ResponseStatus, raise_for_status
 from dicehub.errors import (
     APIError,
     AuthenticationError,
@@ -37,6 +31,7 @@ _MAX_RESPONSE_BYTES = 64 * 1024
 _MAX_API_KEY_LENGTH = 4096
 _MAX_SESSION_COOKIE_LENGTH = 4096
 _PUBLIC_REST_ERROR_CODES = frozenset({"AUTH_ERROR", "PERMISSIONS_ERROR"})
+_REST_ERROR_STATUSES = frozenset({400, 403, 404, 429})
 
 
 @dataclass(frozen=True)
@@ -117,43 +112,29 @@ class GraphQLTransport:
         self._timeout = timeout
         self._closed = False
 
-    def get_rest_v2(self, *, path: str, params: dict[str, str | int]) -> dict[str, Any]:
-        return self.request_rest_v2(method="GET", path=path, params={**params})
-
-    def request_rest_v2(
+    def get_rest_v1(
         self,
         *,
-        method: RestMethod,
         path: str,
-        params: RestParams | None = None,
-        body: dict[str, object] | None = None,
-        max_response_bytes: int = _MAX_RESPONSE_BYTES,
+        params: tuple[tuple[str, str], ...],
+        max_response_bytes: int,
         timeout_cap: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> Any:
+        """Return the decoded JSON body of one REST v1 read."""
         if self._closed:
             raise ConfigurationError("dicehub client is closed.")
-        validate_rest_path(path)
-        if method not in {"GET", "POST", "PATCH", "PUT", "DELETE"}:
-            raise ConfigurationError("dicehub REST method is invalid.")
-        if (method in {"GET", "DELETE"} and body is not None) or (method != "GET" and params):
-            raise ConfigurationError("dicehub REST request parameters are invalid.")
-        request_timeout = rest_timeout(self._timeout, timeout_cap)
-        headers = {"X-Dicehub-Request": "rest-v2"} if method != "GET" else {}
+        _require_fixed_relative_path(path)
+        request_timeout = _request_timeout(self._timeout, timeout_cap)
+
         mapped_error: DiceHubError | None = None
         try:
             with self._client.stream(
-                method,
-                path,
-                params=params,
-                json=body,
-                headers=headers,
-                timeout=request_timeout,
+                "GET", path, params=params, timeout=request_timeout
             ) as response:
-                require_rest_success(response)
-                _require_identity_encoding(response)
+                _require_rest_json(response)
                 content = _read_limited(response, max_response_bytes)
         except httpx.InvalidURL:
-            mapped_error = ConfigurationError("The REST v2 request URL is too long or invalid.")
+            mapped_error = ConfigurationError("The REST request URL is too long or invalid.")
         except httpx.TimeoutException:
             mapped_error = TransportError("The request to dicehub timed out.")
         except httpx.DecodingError:
@@ -162,7 +143,7 @@ class GraphQLTransport:
             mapped_error = TransportError("Could not connect to dicehub.")
         if mapped_error is not None:
             raise mapped_error
-        return _decoded_object(content, "REST v2")
+        return _rest_payload(response, content)
 
     def close(self) -> None:
         if not self._closed:
@@ -180,16 +161,7 @@ class GraphQLTransport:
     ) -> GraphQLResult:
         if self._closed:
             raise ConfigurationError("dicehub client is closed.")
-        request_timeout = self._timeout
-        if timeout_cap is not None:
-            if (
-                isinstance(timeout_cap, bool)
-                or not isinstance(timeout_cap, int | float)
-                or not math.isfinite(timeout_cap)
-                or timeout_cap <= 0
-            ):
-                raise ConfigurationError("Request timeout cap must be a positive finite number.")
-            request_timeout = min(request_timeout, float(timeout_cap))
+        request_timeout = _request_timeout(self._timeout, timeout_cap)
 
         mapped_error: DiceHubError | None = None
         try:
@@ -346,6 +318,19 @@ class GraphQLTransport:
         return downloaded
 
 
+def _request_timeout(timeout: float, cap: float | None) -> float:
+    if cap is None:
+        return timeout
+    if (
+        isinstance(cap, bool)
+        or not isinstance(cap, int | float)
+        or not math.isfinite(cap)
+        or cap <= 0
+    ):
+        raise ConfigurationError("Request timeout cap must be a positive finite number.")
+    return min(timeout, float(cap))
+
+
 def _read_limited(response: httpx.Response, limit: int = _MAX_RESPONSE_BYTES) -> bytes:
     content = bytearray()
     for chunk in response.iter_bytes():
@@ -379,15 +364,47 @@ def _optional_content_length(response: httpx.Response) -> int | None:
     return int(value)
 
 
-def _decoded_object(content: bytes, protocol: str) -> dict[str, Any]:
+def _decoded_json(content: bytes, protocol: str) -> Any:
     payload: Any = None
+    malformed = False
     try:
         payload = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):
-        pass
+        malformed = True
+    if malformed:
+        raise ProtocolError(f"dicehub returned an invalid {protocol} response.")
+    return payload
+
+
+def _decoded_object(content: bytes, protocol: str) -> dict[str, Any]:
+    payload = _decoded_json(content, protocol)
     if not isinstance(payload, dict):
         raise ProtocolError(f"dicehub returned an invalid {protocol} response.")
     return payload
+
+
+def _require_rest_json(response: httpx.Response) -> None:
+    """Accept a JSON success, or a JSON error that can contain a REST v1 error code."""
+    media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media_type != "application/json" or response.status_code not in _REST_ERROR_STATUSES:
+        _raise_for_http_status(response)
+    if media_type != "application/json":
+        raise ProtocolError("dicehub returned an invalid REST response.")
+    _require_identity_encoding(response)
+
+
+def _rest_payload(response: httpx.Response, content: bytes) -> Any:
+    """Return a REST v1 body, or raise the same error as a failed GraphQL status."""
+    if response.status_code in _REST_ERROR_STATUSES:
+        error: object = None
+        try:
+            error = _decoded_object(content, "REST").get("error")
+        except ProtocolError:
+            pass
+        if isinstance(error, str):
+            raise_for_status(ResponseStatus(succeeded=False, error=error))
+        _raise_for_http_status(response)
+    return _decoded_json(content, "REST")
 
 
 def _raise_for_rest_status(payload: dict[str, Any]) -> None:

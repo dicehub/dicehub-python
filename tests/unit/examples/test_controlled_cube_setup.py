@@ -86,17 +86,6 @@ SCENE_SETTINGS_YAML = """sceneSettings:
 """
 
 
-def test_generated_setup_pins_the_unit_cube_formula() -> None:
-    minimum, maximum, cells = validate_bounding_box(BOUNDING_BOX_YAML)
-    point = validate_material_point(MATERIAL_POINT_YAML, minimum, maximum)
-    validate_scene_settings(SCENE_SETTINGS_YAML)
-
-    assert minimum == (-0.3, -0.3, 0.0)
-    assert maximum == (1.3, 1.3, 1.3)
-    assert cells == (10, 10, 10)
-    assert point == (-0.275, -0.275, 1.275)
-
-
 def test_generated_setup_rejects_untouched_template_defaults() -> None:
     with pytest.raises(ControlledCubeError, match="unexpected cube"):
         validate_bounding_box(TEMPLATE_DEFAULT_BOUNDING_BOX_YAML)
@@ -166,7 +155,10 @@ def test_workflow_reads_all_server_generated_setup_outputs() -> None:
 
     setup = verify_generated_setup(_FakeClient(configs), "403")  # type: ignore[arg-type]
 
+    assert setup.bounds_min == (-0.3, -0.3, 0.0)
+    assert setup.bounds_max == (1.3, 1.3, 1.3)
     assert setup.cells == (10, 10, 10)
+    assert setup.material_point == (-0.275, -0.275, 1.275)
     assert setup.scene_settings == SCENE_SETTINGS_YAML
     assert configs.calls == [
         ("403", BOUNDING_BOX_PATH),

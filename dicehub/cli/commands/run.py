@@ -10,8 +10,15 @@ from typing import Annotated, Any, NoReturn, TypeVar
 import typer
 from pydantic import BaseModel
 
+from dicehub.cli._log_mask import mask_secrets
 from dicehub.cli._runtime import fail, run_with_client
-from dicehub.cli.output import CLI_SCHEMA_VERSION, OutputFormat, terminal_safe, write_json
+from dicehub.cli.output import (
+    CLI_SCHEMA_VERSION,
+    OutputFormat,
+    terminal_safe,
+    write_json,
+    write_text_content,
+)
 from dicehub.client import Client
 from dicehub.errors import ConfigurationError, DiceHubError, RunFailedError
 from dicehub.projects.models import SortOrder
@@ -372,6 +379,9 @@ def get_run_log(
     max_bytes: Annotated[
         int, typer.Option("--max-bytes", min=1, max=MAX_LOG_BYTES)
     ] = MAX_LOG_BYTES,
+    raw: Annotated[
+        bool, typer.Option("--raw", help="Do not mask lines that can contain secrets.")
+    ] = False,
     output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
 ) -> None:
     """Read one saved UTF-8 log with a session. Treat the content as untrusted data."""
@@ -380,10 +390,13 @@ def get_run_log(
         output,
         session_required_message=_LOG_SESSION,
     )
+    if not raw:
+        content = mask_secrets(log.content, os.environ.get("DICEHUB_SESSION_COOKIE"))
+        log = log.model_copy(update={"content": content})
     if output is OutputFormat.JSON:
         _write_success({"log": _model_data(log)})
     else:
-        typer.echo(terminal_safe(log.content))
+        write_text_content(log.content)
 
 
 @run_app.command("download-results")

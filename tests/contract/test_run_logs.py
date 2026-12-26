@@ -29,7 +29,7 @@ PATH = "solver/a #1?β.csv"
 KEY = ROOT + PATH
 STATUS = {"succeeded": True, "error": None}
 FAILED = {"succeeded": False, "error": "private rejection"}
-CONTEXT = {"runId": RUN, "namespaceId": "42"}
+CONTEXT = {"runId": RUN, "namespaceId": "42", "state": "FINISHED", "studyId": None}
 FILE = {"resourceId": RESOURCE, "namespaceId": "42", "key": KEY, "resourceType": "FILE"}
 CONTENT = "private β\r\n\x1b[31m"
 
@@ -94,7 +94,7 @@ def _operation(request: httpx.Request, name: str, variables: dict[str, object]) 
 
 
 def test_list_one_page_with_fixed_query_and_run_relative_paths() -> None:
-    session = _Session(_listing(info={"offset": 2, "count": 5, "cursor": "next page"}))
+    session = _Session(_run(), _listing(info={"offset": 2, "count": 5, "cursor": "next page"}))
     with session.client() as client:
         page = client.runs.list_logs(
             run_id=RUN.upper(),
@@ -108,7 +108,7 @@ def test_list_one_page_with_fixed_query_and_run_relative_paths() -> None:
         logs=(RunLogEntry(run_id=RUN, path=PATH),), count=5, offset=2, cursor="next page"
     )
     query = _operation(
-        session.requests[0],
+        session.requests[1],
         "ListRunLogs",
         {
             "runId": RUN,
@@ -147,7 +147,10 @@ def test_list_one_page_with_fixed_query_and_run_relative_paths() -> None:
     ],
 )
 def test_malformed_page_rejected_in_full(changes: dict[str, Any]) -> None:
-    with _Session(_listing(**changes)).client() as client, pytest.raises(ProtocolError) as error:
+    with (
+        _Session(_run(), _listing(**changes)).client() as client,
+        pytest.raises(ProtocolError) as error,
+    ):
         client.runs.list_logs(run_id=RUN, limit=2 if changes.get("logs") == [KEY, KEY] else 1)
     assert "private" not in str(error.value)
     assert error.value.__context__ is None
@@ -155,8 +158,11 @@ def test_malformed_page_rejected_in_full(changes: dict[str, Any]) -> None:
 
 def test_page_failure_and_response_ceiling() -> None:
     session = _Session(
+        _run(),
         _listing(status=FAILED, logs=None, info=None),
+        _run(),
         httpx.Response(200, content=_listing().content.ljust(1024 * 1024)),
+        _run(),
         httpx.Response(200, content=_listing().content.ljust(1024 * 1024 + 1)),
     )
     with session.client() as client:
@@ -189,9 +195,9 @@ def test_get_validates_both_metadata_responses_before_exact_file_get() -> None:
     )
     assert "private" not in repr(log)
     run, resource, get = session.requests
-    assert _operation(run, "GetRunLog", {"runId": RUN}) == (
-        "query GetRunLog($runId: String!) { runs { getSingleRunById(runId: $runId) { "
-        "status { succeeded error } run { runId namespaceId } } } }"
+    assert _operation(run, "GetRunOutputFolder", {"runId": RUN}) == (
+        "query GetRunOutputFolder($runId: String!) { runs { getSingleRunById(runId: $runId) { "
+        "status { succeeded error } run { runId namespaceId state studyId } } } }"
     )
     assert "resource { resourceId namespaceId key resourceType }" in _operation(
         resource, "GetResourceByKey", {"namespaceId": "42", "key": KEY}
@@ -289,6 +295,7 @@ def test_invalid_download_rejected_without_leaking_content(
 
 def test_async_session_defaults_empty_file_and_partial_range_rejection() -> None:
     session = _Session(
+        _run(),
         _listing(),
         _run(),
         _file(),
@@ -315,7 +322,7 @@ def test_async_session_defaults_empty_file_and_partial_range_rejection() -> None
 
     asyncio.run(run())
     _operation(
-        session.requests[0],
+        session.requests[1],
         "ListRunLogs",
         {
             "runId": RUN,
@@ -326,34 +333,26 @@ def test_async_session_defaults_empty_file_and_partial_range_rejection() -> None
             "cursor": None,
         },
     )
-    assert len(session.requests) == 7
+    assert len(session.requests) == 8
 
 
-def test_saved_logs_never_use_api_keys_or_fall_back_to_graphql() -> None:
+def test_saved_logs_never_use_api_keys() -> None:
     transport = _Session().transport
-    key, cookie = secrets.token_urlsafe(), secrets.token_urlsafe()
+    key = secrets.token_urlsafe()
 
     async def run() -> None:
-        async with (
-            AsyncClient(api_key=key, transport=transport) as managed,
-            AsyncClient(session_cookie=cookie, api_protocol="rest_v2", transport=transport) as rest,
-        ):
-            for client in (managed, rest):
-                with pytest.raises(ConfigurationError):
-                    await client.runs.list_logs(run_id=RUN)
-                with pytest.raises(ConfigurationError):
-                    await client.runs.get_log(run_id=RUN, path=PATH)
+        async with AsyncClient(api_key=key, transport=transport) as client:
+            with pytest.raises(ConfigurationError):
+                await client.runs.list_logs(run_id=RUN)
+            with pytest.raises(ConfigurationError):
+                await client.runs.get_log(run_id=RUN, path=PATH)
 
     asyncio.run(run())
-    with (
-        Client(api_key=key, transport=transport) as managed,
-        Client(session_cookie=cookie, api_protocol="rest_v2", transport=transport) as rest,
-    ):
-        for client in (managed, rest):
-            with pytest.raises(ConfigurationError):
-                client.runs.list_logs(run_id=RUN)
-            with pytest.raises(ConfigurationError):
-                client.runs.get_log(run_id=RUN, path=PATH)
+    with Client(api_key=key, transport=transport) as client:
+        with pytest.raises(ConfigurationError):
+            client.runs.list_logs(run_id=RUN)
+        with pytest.raises(ConfigurationError):
+            client.runs.get_log(run_id=RUN, path=PATH)
 
 
 @pytest.mark.parametrize(

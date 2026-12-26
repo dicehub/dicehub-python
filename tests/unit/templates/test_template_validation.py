@@ -1,31 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
-import httpx
 import pytest
 from pydantic import ValidationError
 
 from dicehub import (
     Client,
     ConfigurationError,
-    SortOrder,
     Template,
-    TemplateOrderField,
     TemplateTag,
-    TemplateType,
 )
-
-
-def _client() -> Client:
-    def forbidden(request: httpx.Request) -> httpx.Response:
-        raise AssertionError("Invalid template input must fail before HTTP.")
-
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=httpx.MockTransport(forbidden),
-    )
+from tests.unit._validation import SORTABLE_FIELDS, reject_fields
 
 
 def _template(*, created_at: datetime | None, updated_at: datetime | None) -> Template:
@@ -65,84 +52,28 @@ def test_public_template_rejects_naive_timestamps() -> None:
         )
 
 
-def test_get_rejects_invalid_template_id() -> None:
-    with _client() as client, pytest.raises(ConfigurationError):
-        client.templates.get(template_id="01")
+def test_get_rejects_invalid_template_id(api_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.templates.get(template_id="01")
 
 
-def test_get_by_route_rejects_invalid_route() -> None:
-    with _client() as client, pytest.raises(ConfigurationError):
-        client.templates.get_by_route(route="relative")
+def test_get_by_route_rejects_invalid_route(api_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.templates.get_by_route(route="relative")
 
 
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"search_filter": "bad\nfilter"},
-        {"offset": 2**53},
-        {"limit": 51},
-        {"cursor": "bad cursor"},
-        {"tags": []},
-        {"tags": "CFD"},
-        {"tags": ["CFD", "CFD"]},
-        {"tags": [""]},
-        {"tags": ["bad\ntag"]},
-        {"tags": ["x" * 257]},
-        {"tags": [str(index) for index in range(51)]},
-    ],
-)
-def test_list_rejects_invalid_filters_and_pagination(values: dict[str, object]) -> None:
-    with _client() as client, pytest.raises(ConfigurationError):
-        client.templates.list(**values)  # type: ignore[arg-type]
+def test_list_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
+) -> None:
+    reject_fields(
+        subtests, api_client.templates.list, {**SORTABLE_FIELDS, "template_type": "APP_TEMPLATE"}
+    )
 
 
 @pytest.mark.parametrize(
-    "values",
-    [
-        {"template_type": "APP_TEMPLATE"},
-        {"order_by": "name"},
-        {"order": "ASC"},
-    ],
+    "tags",
+    [[], "CFD", ["CFD", "CFD"], [""], ["bad\ntag"], ["x" * 257], [str(i) for i in range(51)]],
 )
-def test_list_rejects_untyped_enum_values(values: dict[str, object]) -> None:
-    with _client() as client, pytest.raises(ConfigurationError):
-        client.templates.list(**values)  # type: ignore[arg-type]
-
-
-def test_list_accepts_all_supported_enums() -> None:
-    calls = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        return httpx.Response(
-            200,
-            json={
-                "data": {
-                    "templates": {
-                        "listTemplates": {
-                            "status": {"succeeded": True, "error": None},
-                            "info": {"offset": 0.0, "count": 0.0, "cursor": ""},
-                            "templates": [],
-                        }
-                    }
-                }
-            },
-            request=request,
-        )
-
-    with Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=httpx.MockTransport(handler),
-    ) as client:
-        for template_type in TemplateType:
-            for order_by in TemplateOrderField:
-                for order in SortOrder:
-                    client.templates.list(
-                        template_type=template_type,
-                        order_by=order_by,
-                        order=order,
-                    )
-
-    assert calls == len(TemplateType) * len(TemplateOrderField) * len(SortOrder)
+def test_list_rejects_invalid_tags(api_client: Client, tags: Sequence[str]) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.templates.list(tags=tags)

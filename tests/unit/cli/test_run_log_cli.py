@@ -96,11 +96,27 @@ def test_get_preserves_decoded_json_and_escapes_text(
     client.runs.get_log.assert_called_once_with(run_id=RUN, path=PATH, max_bytes=64)
     text = runner.invoke(app, [*arguments, "--output", "text"])
     assert text.exit_code == 0
-    assert text.stdout == "private β\\r\\n\\x1b[31m\\u202e\n"
+    assert text.stdout == "private β\n\\x1b[31m\\u202e\n"
     client.runs.get_log.side_effect = ProtocolError("Invalid run log.")
     failed = runner.invoke(app, arguments)
     assert failed.exit_code != 0 and "private" not in failed.output
     assert json.loads(failed.stdout)["data"] is None
+
+
+def test_get_masks_secrets_unless_raw(client: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = secrets.token_urlsafe()
+    monkeypatch.setenv("DICEHUB_SESSION_COOKIE", session)
+    content = f"Time = 1\nx={session}\nEnd\n"
+    client.runs.get_log.return_value = RunLogContent(
+        run_id=RUN, namespace_id="42", path=PATH, bytes=len(content), content=content
+    )
+    arguments = ["run", "logs", "get", RUN, "--path", PATH]
+    log = json.loads(runner.invoke(app, arguments).stdout)["data"]["log"]
+    assert log["content"] == "Time = 1\n[redacted]\nEnd\n" and log["bytes"] == len(content)
+    text = runner.invoke(app, [*arguments, "--output", "text"])
+    assert text.stdout == "Time = 1\n[redacted]\nEnd\n"
+    raw = runner.invoke(app, [*arguments, "--raw"])
+    assert json.loads(raw.stdout)["data"]["log"]["content"] == content
 
 
 @pytest.mark.parametrize("args", [["list", RUN], ["get", RUN, "--path", PATH]])

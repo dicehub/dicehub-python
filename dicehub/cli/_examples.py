@@ -20,7 +20,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("app", "create"): ("dicehub app create 42 --template-id 43 --name Mesh",),
     ("app", "update"): ("dicehub app update 42 --name Mesh",),
     ("app", "delete"): ("dicehub app delete 42 --yes",),
-    ("app", "roles"): ("dicehub app roles 42",),
+    ("app", "roles"): ("dicehub app roles 42", "dicehub app roles 42 --name EDITOR"),
     ("app", "members", "list-users"): ("dicehub app members list-users 42 --direct-only",),
     ("app", "members", "list-teams"): ("dicehub app members list-teams 42",),
     ("app", "members", "add"): (
@@ -31,12 +31,16 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("app", "members", "remove"): ("dicehub app members remove 42 43 --yes",),
     ("config", "list"): ("dicehub config list 42",),
     ("config", "get"): ("dicehub config get 42",),
+    ("config", "set-default"): ("dicehub config set-default 42 --yes",),
     ("config", "create"): (
         "dicehub config create 42 --name Baseline",
         "dicehub config create 42 --source-config-id 43 --name Variant",
     ),
     ("config", "update"): ("dicehub config update 42 --name Baseline",),
     ("config", "delete"): ("dicehub config delete 42 --yes",),
+    ("config", "import-geometry"): (
+        "dicehub config import-geometry --config-id 42 --filename cube.stl --yes",
+    ),
     ("config", "content", "list"): (
         "dicehub config content list 42 --area texts",
         "dicehub config content list 42 --area files --recursive",
@@ -45,12 +49,19 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("config", "content", "set-text"): (
         "dicehub config content set-text 42 solver/control.yaml ./control.yaml",
     ),
+    ("config", "content", "set-values"): (
+        "dicehub config content set-values --config-id 42 --path control.yaml --file updates.json",
+    ),
     ("config", "content", "upload"): ("dicehub config content upload 42 mesh/mesh.bin ./mesh.bin",),
     ("config", "content", "download"): (
         "dicehub config content download 42 mesh/mesh.bin ./downloaded-mesh.bin",
     ),
     ("config", "content", "delete"): (
         "dicehub config content delete 42 solver/control.yaml --area texts --yes",
+    ),
+    ("file", "list"): ("dicehub file list --run-id 12345678-1234-5678-9234-567812345678",),
+    ("file", "download"): (
+        "dicehub file download 12345678-1234-5678-9234-567812345678 --destination ./result.csv",
     ),
     ("group", "list"): (
         "dicehub group list",
@@ -65,7 +76,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("group", "update"): ("dicehub group update 42 --description 'Research group'",),
     ("group", "delete"): ("dicehub group delete 42 --yes",),
     ("group", "move"): ("dicehub group move 42 43 --yes",),
-    ("group", "roles"): ("dicehub group roles 42",),
+    ("group", "roles"): ("dicehub group roles 42", "dicehub group roles 42 --name MEMBER"),
     ("group", "avatar", "set"): ("dicehub group avatar set 42 ./avatar.png --yes",),
     ("group", "avatar", "clear"): ("dicehub group avatar clear 42 --yes",),
     ("group", "members", "list-users"): ("dicehub group members list-users 42 --direct-only",),
@@ -92,7 +103,7 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("project", "delete"): ("dicehub project delete 42 --yes",),
     ("project", "move"): ("dicehub project move 42 43 --yes",),
-    ("project", "roles"): ("dicehub project roles 42",),
+    ("project", "roles"): ("dicehub project roles 42", "dicehub project roles 42 --name DEVELOPER"),
     ("project", "members", "list-users"): ("dicehub project members list-users 42 --direct-only",),
     ("project", "members", "list-teams"): ("dicehub project members list-teams 42",),
     ("project", "members", "add"): (
@@ -106,6 +117,14 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
         "dicehub resource list 42 --path meshes --type file --recursive",
     ),
     ("resource", "get"): ("dicehub resource get 12345678-1234-5678-9234-567812345678",),
+    ("resource", "get-by-key"): ("dicehub resource get-by-key 42 notes/readme.txt",),
+    ("resource", "get-text"): ("dicehub resource get-text 12345678-1234-5678-9234-567812345678",),
+    ("resource", "create-text"): (
+        "dicehub resource create-text --namespace-id 42 --path notes.txt --file ./notes.txt --yes",
+    ),
+    ("resource", "set-text"): (
+        "dicehub resource set-text 12345678-1234-5678-9234-567812345678 --file - --yes",
+    ),
     ("resource", "upload"): ("dicehub resource upload 42 meshes/cube.stl ./cube.stl",),
     ("resource", "download"): (
         "dicehub resource download 42 meshes/cube.stl ./downloaded-cube.stl",
@@ -133,6 +152,23 @@ EXAMPLES: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     ("run", "start"): ("dicehub run start 42 --machine-type dh1_4x --nodes 1 --yes",),
     ("run", "stop"): ("dicehub run stop 12345678-1234-5678-9234-567812345678 --yes",),
+    ("study", "start"): (
+        "dicehub study start --config-id 42 --stage meshing --machine-type-id dh1_4x --yes",
+    ),
+    ("study", "list"): ("dicehub study list --config-id 42",),
+    ("study", "get"): ("dicehub study get 12345678-1234-5678-9234-567812345678 --config-id 42",),
+    ("study", "status"): (
+        "dicehub study status 12345678-1234-5678-9234-567812345678 --config-id 42",
+    ),
+    ("study", "wait"): (
+        "dicehub study wait 12345678-1234-5678-9234-567812345678 --config-id 42 --timeout 900",
+    ),
+    ("study", "stop"): (
+        "dicehub study stop 12345678-1234-5678-9234-567812345678 --config-id 42 --yes",
+    ),
+    ("team", "get-by-route"): ("dicehub team get-by-route /research/solvers",),
+    ("user", "search"): ("dicehub user search 42 --search ada",),
+    ("user", "resolve"): ("dicehub user resolve 42 --username ada",),
     ("template", "list"): (
         "dicehub template list",
         "dicehub template list --type APP_TEMPLATE --tag openfoam",

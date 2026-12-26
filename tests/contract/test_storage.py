@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 from dicehub import (
     APIError,
+    AsyncClient,
     Client,
     ConfigurationError,
     DownloadReceipt,
@@ -96,6 +98,8 @@ def test_upload_stream_uses_fixed_same_origin_post_and_local_hash() -> None:
         sha256=hashlib.sha256(content).hexdigest(),
         server_verified=False,
     )
+    with pytest.raises((TypeError, ValueError)):
+        receipt.path = "other.bin"
 
 
 def test_upload_file_wraps_a_path_and_returns_a_local_receipt(tmp_path: Path) -> None:
@@ -201,6 +205,55 @@ def test_download_stream_uses_fixed_same_origin_get_and_local_hash() -> None:
         sha256=hashlib.sha256(CONTENT).hexdigest(),
         server_verified=False,
     )
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize(
+    ("media_type", "accepted"),
+    [
+        ("application/pdf", True),
+        ("image/avif", True),
+        ("image/gif", True),
+        ("image/jpeg", True),
+        ("image/png", True),
+        ("image/webp", True),
+        ("text/csv; charset=utf-8", True),
+        ("text/plain; charset=utf-8", True),
+        ("text/html", False),
+    ],
+)
+def test_download_accepts_the_media_types_of_the_server(
+    media_type: str, accepted: bool, asynchronous: bool
+) -> None:
+    destination = io.BytesIO()
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=CONTENT, headers={"Content-Type": media_type})
+    )
+
+    async def download() -> None:
+        async with AsyncClient(
+            base_url="https://dicehub.test", api_key="test-api-key", transport=transport
+        ) as client:
+            await client.storage.download(
+                namespace_id=NAMESPACE_ID, path=STORAGE_PATH, destination=destination
+            )
+
+    def perform() -> None:
+        if asynchronous:
+            asyncio.run(download())
+            return
+        with _client(transport) as client:
+            client.storage.download(
+                namespace_id=NAMESPACE_ID, path=STORAGE_PATH, destination=destination
+            )
+
+    if accepted:
+        perform()
+        assert destination.getvalue() == CONTENT
+    else:
+        with pytest.raises(ProtocolError):
+            perform()
+        assert destination.getvalue() == b""
 
 
 def test_download_file_is_atomic_and_replaces_the_destination(tmp_path: Path) -> None:
@@ -405,7 +458,7 @@ def test_storage_does_not_follow_cross_origin_redirects() -> None:
     assert len(requests) == 1
 
 
-@pytest.mark.parametrize("failure", ["transport", "http", "protocol"])
+@pytest.mark.parametrize("failure", ["transport", "http", "invalid_json", "invalid_receipt"])
 def test_upload_ambiguity_is_non_retryable_and_redacted(failure: str) -> None:
     request_count = 0
 
@@ -416,6 +469,8 @@ def test_upload_ambiguity_is_non_retryable_and_redacted(failure: str) -> None:
             raise httpx.ConnectError("test-api-key sentinel transport detail", request=request)
         if failure == "http":
             return httpx.Response(503, text="sentinel server body", request=request)
+        if failure == "invalid_receipt":
+            return httpx.Response(200, json={"unexpected": "sentinel"}, request=request)
         return httpx.Response(200, text="not-json", request=request)
 
     with (
@@ -434,32 +489,6 @@ def test_upload_ambiguity_is_non_retryable_and_redacted(failure: str) -> None:
     assert "test-api-key" not in str(captured.value)
     assert captured.value.__context__ is None
     assert captured.value.__cause__ is None
-
-
-def test_upload_rejects_malformed_rest_receipt_as_unknown_outcome() -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, json={"unexpected": True}, request=request)
-    )
-
-    with _client(transport) as client, pytest.raises(MutationOutcomeUnknownError):
-        client.storage.upload(
-            namespace_id=NAMESPACE_ID,
-            path="malformed-receipt.bin",
-            source=io.BytesIO(CONTENT),
-        )
-
-
-def test_receipt_models_are_immutable_and_strict() -> None:
-    receipt = UploadReceipt(
-        namespace_id=NAMESPACE_ID,
-        path="file.bin",
-        bytes_sent=len(CONTENT),
-        sha256=hashlib.sha256(CONTENT).hexdigest(),
-    )
-
-    assert receipt.server_verified is False
-    with pytest.raises((TypeError, ValueError)):
-        receipt.path = "other.bin"
 
 
 def test_transport_failures_are_not_retried_for_download() -> None:

@@ -167,6 +167,16 @@ class RunLogContent(RunLogEntry):
     content: str = Field(repr=False)
 
 
+class RunResultFolder(BaseModel):
+    """The storage folder with the result files of one run. The path is relative to `data/`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    run_id: str = Field(min_length=36, max_length=36)
+    namespace_id: str = Field(min_length=1, max_length=256)
+    path: str = Field(min_length=1, max_length=1024)
+
+
 class RunResultS3Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 

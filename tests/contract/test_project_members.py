@@ -9,7 +9,6 @@ import pytest
 from dicehub import (
     APIError,
     AsyncClient,
-    Client,
     MembershipVisibility,
     MutationOutcomeUnknownError,
     ProjectMemberTeam,
@@ -22,18 +21,8 @@ from dicehub import (
     ProtocolError,
     SelectorResolutionError,
 )
-
-
-def _client(transport: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=transport,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
 
 
 def _user_membership() -> dict[str, object]:

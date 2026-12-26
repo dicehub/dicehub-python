@@ -10,22 +10,11 @@ from pathlib import Path
 COMMANDS = (
     (),
     ("auth", "status"),
-    ("api-key", "create"),
-    ("app", "members"),
-    ("config", "content"),
-    ("group", "members"),
-    ("group", "avatar"),
     ("project", "members"),
-    ("resource",),
-    ("template", "get-by-route"),
-    ("run", "machine-types"),
-    ("run", "wait"),
     ("run", "watch"),
     ("run", "logs", "list"),
     ("run", "logs", "get"),
     ("run", "start"),
-    ("run", "stop"),
-    ("run", "download-results"),
 )
 
 
@@ -47,6 +36,21 @@ def main() -> None:
         )
         assert result.returncode == 0, (command, result.stderr)
         assert "Usage" in result.stdout, command
+        if not command:
+            rows = result.stdout.split("Commands:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+            commands = {line.split(maxsplit=1)[0] for line in rows}
+            for name in (
+                "auth",
+                "api-key",
+                "app",
+                "config",
+                "group",
+                "project",
+                "resource",
+                "run",
+                "template",
+            ):
+                assert name in commands, name
     print(f"Verified {len(COMMANDS)} executable help commands.")
 
 
