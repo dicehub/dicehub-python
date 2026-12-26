@@ -125,9 +125,11 @@ Current commands:
 - `dicehub config create APP_ID`: create a configuration in one app.
 - `dicehub config update CONFIG_ID`: update a configuration's name or description.
 - `dicehub config delete CONFIG_ID --yes`: delete an entire non-default configuration.
+- `dicehub config import-geometry --config-id ID --filename FILE --yes` starts STL conversion.
 - `dicehub config content list CONFIG_ID --area AREA`: list text or file entries.
 - `dicehub config content get-text CONFIG_ID PATH`: read one UTF-8 text resource.
 - `dicehub config content set-text CONFIG_ID PATH SOURCE`: replace text from a local file.
+- `dicehub config content set-values --config-id ID --path PATH --file FILE` updates YAML values.
 - `dicehub config content upload CONFIG_ID PATH SOURCE`: stream a local binary file.
 - `dicehub config content download CONFIG_ID PATH DESTINATION`: stream a binary file locally.
 - `dicehub config content delete CONFIG_ID PATH --area AREA --yes`: delete content permanently.
@@ -356,6 +358,25 @@ List/get return metadata only. Creation clones the app's default config unless
 from a local source file; content never needs to appear in a command argument. Downloads require an
 explicit destination and refuse to overwrite unless `--overwrite` is supplied. Content deletion
 requires the exact content area, relative path, and `--yes`.
+
+To update YAML values, pass a [JSON array](../examples/config_updates.json) with
+`--file FILE` or pipe it to `--file -`. Use a regular UTF-8 file, up to 2 MiB.
+The CLI rejects symbolic links, duplicate JSON fields and duplicate update paths.
+The SDK checks each update before sending the batch in one request.
+
+```bash
+printf '%s\n' '[{"path":["controlDict","endTime"],"value":200}]' | \
+  dicehub config content set-values --config-id 301 --path solver/control.yaml --file -
+```
+
+To start [geometry import](configs.md#import-stl-geometry), use the bare filename of an STL
+already uploaded to the configuration. The command requires `--yes` because runs can incur
+charges. It returns `data.conversion_run` and `data.setup_run`. The latter can be null.
+Use `dicehub run wait` for the conversion run and then for the setup run if present.
+
+```bash
+dicehub config import-geometry --config-id 301 --filename cube.stl --yes
+```
 
 Whole-config deletion is a separate top-level command. It requires the exact immutable config ID
 and `--yes` before any client is constructed. The server refuses default-config deletion and
