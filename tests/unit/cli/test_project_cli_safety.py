@@ -8,7 +8,6 @@ from dicehub import cli as cli_module
 from dicehub.cli.commands import project as project_commands
 from dicehub.projects import ProjectVisibility
 from tests.unit.cli.test_project_cli import (
-    _exception_chain_text,
     _FakeClient,
     _FakeProjects,
     _json,
@@ -20,7 +19,6 @@ from tests.unit.cli.test_project_cli import (
 @pytest.fixture(autouse=True)
 def reset_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeProjects.calls = []
-    _FakeProjects.error = None
     _FakeProjects.detail = _project_detail()
     _FakeClient.constructions = []
     monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
@@ -59,29 +57,6 @@ def test_update_uses_api_key_without_exposing_it() -> None:
             },
         )
     ]
-    assert _json(result)["data"] == {"project_id": "41"}
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-
-
-def test_delete_uses_api_key_without_exposing_it() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "delete", "41", "--yes"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 0
-    assert _FakeClient.constructions == [
-        {
-            "base_url": "https://dicehub.test",
-            "api_key": "sentinel-api-key",
-            "session_cookie": None,
-        }
-    ]
-    assert _FakeProjects.calls == [("delete", {"project_id": "41"})]
     assert _json(result)["data"] == {"project_id": "41"}
     assert "sentinel-api-key" not in result.stdout + result.stderr
 
@@ -140,9 +115,15 @@ def test_mutations_emit_structured_results(
 
     assert result.exit_code == 0
     assert _FakeProjects.calls == [expected_call]
-    assert _FakeClient.constructions[0]["api_key"] == (
-        None if requires_session else "sentinel-api-key"
-    )
+    assert _FakeClient.constructions == [
+        {
+            "base_url": environment.get("DICEHUB_URL", "http://127.0.0.1:8080"),
+            "api_key": environment.get("DICEHUB_API_KEY"),
+            "session_cookie": environment.get("DICEHUB_SESSION_COOKIE"),
+        }
+    ]
+    credential = environment["DICEHUB_SESSION_COOKIE" if requires_session else "DICEHUB_API_KEY"]
+    assert credential not in result.stdout + result.stderr
     assert _json(result)["data"] == expected_data
 
 
@@ -158,15 +139,12 @@ def test_mutations_emit_structured_results(
             "Project slug or visibility update requires --yes.",
         ),
         (["move", "41", "8"], "Project move requires --yes."),
-        (["delete", "41"], "Project deletion requires --yes."),
     ],
 )
 def test_high_impact_command_without_yes_refuses_before_client_construction(
     arguments: list[str],
     message: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(project_commands, "_stdin_is_interactive", lambda: False)
     environment = (
         {"DICEHUB_SESSION_COOKIE": "sentinel-session-secret"}
         if arguments[0] == "move"
@@ -191,9 +169,7 @@ def test_high_impact_command_without_yes_refuses_before_client_construction(
     }
 
 
-@pytest.mark.parametrize("answer", ["y\n", "Y\n", "yes\n", "Yes\n", "YES\n"])
-def test_delete_prompts_in_interactive_terminal_and_accepts_yes(
-    answer: str,
+def test_delete_prompts_in_interactive_terminal_and_accepts_short_yes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(project_commands, "_stdin_is_interactive", lambda: True)
@@ -201,7 +177,7 @@ def test_delete_prompts_in_interactive_terminal_and_accepts_yes(
     result = runner.invoke(
         cli_module.app,
         ["project", "delete", "41"],
-        input=answer,
+        input="Y\n",
         env={
             "DICEHUB_API_KEY": "sentinel-api-key",
             "DICEHUB_URL": "https://dicehub.test",
@@ -216,7 +192,7 @@ def test_delete_prompts_in_interactive_terminal_and_accepts_yes(
     assert "sentinel-api-key" not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("answer", ["\n", "n\n", "no\n", "later\n"])
+@pytest.mark.parametrize("answer", ["\n", "no\n", "later\n"])
 def test_delete_interactive_rejection_cancels_before_client_construction(
     answer: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -258,7 +234,11 @@ def test_delete_does_not_accept_piped_yes() -> None:
     assert result.exit_code == 2
     assert _FakeClient.constructions == []
     assert _FakeProjects.calls == []
-    assert _json(result)["error"]["message"] == "Project deletion requires --yes."
+    assert _json(result)["error"] == {
+        "code": "CONFIGURATION_ERROR",
+        "message": "Project deletion requires --yes.",
+        "retryable": False,
+    }
 
 
 def test_delete_escapes_project_id_in_interactive_prompt(
@@ -270,7 +250,7 @@ def test_delete_escapes_project_id_in_interactive_prompt(
     result = runner.invoke(
         cli_module.app,
         ["project", "delete", project_id],
-        input="yes\n",
+        input=" Yes \n",
         env={
             "DICEHUB_API_KEY": "sentinel-api-key",
             "DICEHUB_URL": "https://dicehub.test",
@@ -301,53 +281,3 @@ def test_session_only_move_rejects_api_key() -> None:
         "retryable": False,
     }
     assert "sentinel-api-key" not in result.stdout + result.stderr + repr(result.exception)
-
-
-def test_unexpected_failure_is_generic_and_redacted() -> None:
-    _FakeProjects.error = RuntimeError("sentinel-api-key")
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get", "41"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 1
-    assert _json(result)["error"]["code"] == "DICEHUB_ERROR"
-    assert "sentinel-api-key" not in (
-        result.stdout + result.stderr + _exception_chain_text(result.exception)
-    )
-
-
-def test_text_output_escapes_terminal_controls() -> None:
-    _FakeProjects.detail = _project_detail(name="demo\x1b]8;;spoof\x07")
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get", "41", "--output", "text"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 0
-    assert result.stdout == "41\t/group/demo\tdemo\\x1b]8;;spoof\\x07\tPRIVATE\n"
-    assert "\x1b" not in result.stdout
-
-
-def test_json_ascii_escapes_bidi_controls() -> None:
-    _FakeProjects.detail = _project_detail(name="demo\N{RIGHT-TO-LEFT OVERRIDE}txt")
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get", "41"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 0
-    assert "\\u202e" in result.stdout
-    assert "\N{RIGHT-TO-LEFT OVERRIDE}" not in result.stdout

@@ -6,18 +6,11 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from dicehub import Client, NamespacePermission, ProtocolError
+from dicehub import NamespacePermission, ProtocolError
 from dicehub.api_keys import service as service_module
+from tests.contract._graphql import session_client as _client
 
 PAGE_SIZE = 20
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        session_cookie="test-session-secret",
-        transport=handler,
-    )
 
 
 def _api_key(api_key_id: int, *, large: bool = False) -> dict[str, object]:
@@ -166,8 +159,14 @@ def test_list_rejects_non_descending_id_across_pages() -> None:
     assert request_count == 2
 
 
-def test_list_rejects_more_than_total_key_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service_module, "_MAX_LISTED_API_KEYS", 40)
+@pytest.mark.parametrize(
+    ("limit", "value", "expected_requests"),
+    [("_MAX_LISTED_API_KEYS", 40, 3), ("_MAX_API_KEY_LIST_REQUESTS", 2, 2)],
+)
+def test_list_enforces_aggregate_caps(
+    monkeypatch: pytest.MonkeyPatch, limit: str, value: int, expected_requests: int
+) -> None:
+    monkeypatch.setattr(service_module, limit, value)
     next_id = 1_000
     request_count = 0
 
@@ -181,25 +180,7 @@ def test_list_rejects_more_than_total_key_cap(monkeypatch: pytest.MonkeyPatch) -
     with _client(httpx.MockTransport(handler)) as client:
         _assert_generic_protocol_error(lambda: client.api_keys.list(namespace_id="42"))
 
-    assert request_count == 3
-
-
-def test_list_rejects_more_than_request_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service_module, "_MAX_API_KEY_LIST_REQUESTS", 2)
-    next_id = 1_000
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal next_id, request_count
-        request_count += 1
-        page = [_api_key(api_key_id) for api_key_id in range(next_id, next_id - 20, -1)]
-        next_id -= 20
-        return _response(request, page)
-
-    with _client(httpx.MockTransport(handler)) as client:
-        _assert_generic_protocol_error(lambda: client.api_keys.list(namespace_id="42"))
-
-    assert request_count == 2
+    assert request_count == expected_requests
 
 
 def test_list_production_safety_limits_are_pinned() -> None:

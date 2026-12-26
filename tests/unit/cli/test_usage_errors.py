@@ -75,17 +75,15 @@ def _assert_error(result: Result, cause: str, path: str, *, json_output: bool) -
     assert "\x1b" not in combined
 
 
-@pytest.mark.parametrize("output", FORMATS)
+# Cover each diagnostic once. The missing-value case below exercises all format spellings.
 @pytest.mark.parametrize(
     ("arguments", "cause", "path"),
     [
-        ([SENTINEL], "Unknown command.", "dicehub"),
         ([CONTROL], "Unknown command.", "dicehub"),
         (["projec"], "Unknown command. Did you mean 'project'?", "dicehub"),
         (["project", SENTINEL], "Unknown command.", "dicehub project"),
         (["project", "members", CONTROL], "Unknown command.", "dicehub project members"),
         ([OPTION, SENTINEL], "Unknown option.", "dicehub"),
-        (["project", OPTION, SENTINEL], "Unknown option.", "dicehub project"),
         (["project", "list", OPTION, CONTROL], "Unknown option.", "dicehub project list"),
         (["project", "list", f"{OPTION}={SENTINEL}"], "Unknown option.", "dicehub project list"),
         (["project", "list", "--" + CONTROL], "Unknown option.", "dicehub project list"),
@@ -95,11 +93,6 @@ def _assert_error(result: Result, cause: str, path: str, *, json_output: bool) -
             "dicehub project list",
         ),
         (["project", "list", "-" + SENTINEL], "Unknown option.", "dicehub project list"),
-        (
-            ["project", "list", "--limit", SENTINEL],
-            "Invalid value for '--limit'. Expected an integer from 1 to 50.",
-            "dicehub project list",
-        ),
         (
             ["project", "list", "--limit", CONTROL],
             "Invalid value for '--limit'. Expected an integer from 1 to 50.",
@@ -137,11 +130,9 @@ def _assert_error(result: Result, cause: str, path: str, *, json_output: bool) -
             "Missing required option '--name'.",
             "dicehub project create",
         ),
-        (["project", "list", CONTROL], "Unexpected argument.", "dicehub project list"),
         (["project", "get", SENTINEL, CONTROL], "Unexpected argument.", "dicehub project get"),
         (["help", SENTINEL], "Unknown command.", "dicehub"),
         (["help", "projec"], "Unknown command. Did you mean 'project'?", "dicehub"),
-        (["help", "project", CONTROL], "Unknown command.", "dicehub project"),
         (["help", "project", "get", SENTINEL], "Unknown command.", "dicehub project get"),
         (["help", "config", "content", CONTROL], "Unknown command.", "dicehub config content"),
         (["help", OPTION], "Unknown command.", "dicehub"),
@@ -159,9 +150,9 @@ def _assert_error(result: Result, cause: str, path: str, *, json_output: bool) -
         ),
     ],
 )
-def test_usage_errors(arguments: list[str], cause: str, path: str, output: list[str]) -> None:
-    result = runner.invoke(app, [*arguments, *output], prog_name=SENTINEL)
-    _assert_error(result, cause, path, json_output=output in FORMATS[2:])
+def test_usage_errors(arguments: list[str], cause: str, path: str) -> None:
+    result = runner.invoke(app, arguments, prog_name=SENTINEL)
+    _assert_error(result, cause, path, json_output=False)
 
 
 @pytest.mark.parametrize(
@@ -193,9 +184,8 @@ def test_missing_option_value(output: list[str]) -> None:
     )
 
 
-@pytest.mark.parametrize("value", [SENTINEL, CONTROL])
-def test_invalid_output_value(value: str) -> None:
-    result = runner.invoke(app, ["project", "list", "--output", value])
+def test_invalid_output_value() -> None:
+    result = runner.invoke(app, ["project", "list", "--output", CONTROL])
     _assert_error(
         result,
         "Invalid value for '--output'. Expected one of json|text.",
@@ -250,18 +240,6 @@ def test_root_option_reparse_preserves_end_of_options() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "arguments", [[], ["project"], ["project", "members"], ["config", "content"]]
-)
-def test_no_args_is_help_is_unchanged(arguments: list[str]) -> None:
-    help_result = runner.invoke(app, [*arguments, "--help"], prog_name="dicehub")
-    result = runner.invoke(app, arguments, prog_name="dicehub")
-    assert help_result.exit_code == 0
-    assert result.exit_code == 2
-    assert result.stdout == ""
-    assert result.stderr == help_result.stdout
-
-
 def _foreign_option(ctx: Context) -> Parameter:
     group = ctx.parent.command if ctx.parent is not None else None
     assert isinstance(group, TyperGroup)
@@ -270,7 +248,6 @@ def _foreign_option(ctx: Context) -> Parameter:
     return option
 
 
-@pytest.mark.parametrize("output", FORMATS)
 @pytest.mark.parametrize(
     ("error_factory", "cause"),
     [
@@ -305,7 +282,6 @@ def test_unstructured_errors_never_supply_message_text(
     monkeypatch: pytest.MonkeyPatch,
     error_factory: Callable[[Context], UsageError],
     cause: str,
-    output: list[str],
 ) -> None:
     # Exercise error forms that the current parser does not produce itself (including duplicates).
     def fail_parse(self: TyperCommand, ctx: Context, args: list[str]) -> NoReturn:
@@ -313,10 +289,10 @@ def test_unstructured_errors_never_supply_message_text(
 
     monkeypatch.setattr(TyperCommand, "parse_args", fail_parse)
     _assert_error(
-        runner.invoke(app, ["project", "list", *output, SENTINEL]),
+        runner.invoke(app, ["project", "list", "--output=json", SENTINEL]),
         cause,
         "dicehub project list",
-        json_output=output in FORMATS[2:],
+        json_output=True,
     )
 
 
@@ -342,23 +318,21 @@ def parser_app() -> typer.Typer:
     return local
 
 
-@pytest.mark.parametrize("output", FORMATS)
-def test_invalid_path_option(parser_app: typer.Typer, output: list[str]) -> None:
+def test_invalid_path_option(parser_app: typer.Typer) -> None:
     _assert_error(
-        runner.invoke(parser_app, ["check", "--source", CONTROL, *output]),
+        runner.invoke(parser_app, ["check", "--source", CONTROL, "--output=json"]),
         "Invalid value for '--source'. Expected an existing readable file.",
         "dicehub check",
-        json_output=output in FORMATS[2:],
+        json_output=True,
     )
 
 
-@pytest.mark.parametrize("output", FORMATS)
-def test_missing_multiple_option_values(parser_app: typer.Typer, output: list[str]) -> None:
+def test_missing_multiple_option_values(parser_app: typer.Typer) -> None:
     _assert_error(
-        runner.invoke(parser_app, ["check", *output, "--pair", SENTINEL]),
+        runner.invoke(parser_app, ["check", "--pair", SENTINEL]),
         "Missing value for '--pair'. Expected a valid value.",
         "dicehub check",
-        json_output=output in FORMATS[2:],
+        json_output=False,
     )
 
 

@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-import dicehub.users._rest_calls as _rest_calls
 from dicehub._core.graphql import GraphQLExecutor
-from dicehub._core.rest_v2 import RestV2Executor
 from dicehub._core.status import raise_for_status
 from dicehub.errors import ProtocolError, SelectorResolutionError
 from dicehub.users._graphql import (
@@ -22,13 +20,10 @@ from dicehub.users.models import MembershipCandidate, User
 
 
 class UsersService:
-    def __init__(self, graphql: GraphQLExecutor, *, rest_api: RestV2Executor | None = None) -> None:
+    def __init__(self, graphql: GraphQLExecutor) -> None:
         self._graphql = graphql
-        self._rest_api = rest_api
 
     def me(self) -> User:
-        if self._rest_api is not None:
-            return _rest_calls.me(self._rest_api)
         result = self._graphql.execute(
             operation_name="WhoAmI",
             query=WHO_AM_I_QUERY,
@@ -58,10 +53,6 @@ class UsersService:
         """Find up to ten users eligible for membership in this namespace."""
         valid_namespace_id = validated_namespace_id(namespace_id)
         valid_filter = validated_search_filter(search_filter)
-        if self._rest_api is not None:
-            return _rest_calls.search_membership_candidates(
-                self._rest_api, valid_namespace_id, valid_filter
-            )
         result = self._graphql.execute(
             operation_name="SearchMembershipCandidates",
             query=SEARCH_MEMBERSHIP_CANDIDATES_QUERY,

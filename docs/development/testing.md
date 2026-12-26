@@ -48,6 +48,12 @@ methods that use that exact validator, keep one invalid-input case per argument 
 occurs before HTTP. Keep separate boundary cases when an argument changes the validator's behavior,
 such as storage rejecting an empty path while resource listing allows the data root.
 
+For several invalid fields on the same method, use `reject_fields` in
+`tests/unit/_validation.py` with valid required arguments. It changes one field at a time, checks
+that the error identifies the field and reuses the method's mock client. Each field has a named
+pytest subtest. Count subtests separately when comparing runs. Keep cases with different failure
+modes or setup independent.
+
 Do not remove a test merely because it reaches the same lines as another test. Credential mode,
 mutation ambiguity, response redaction, pagination progress, cancellation, time limits, and partial
 file writes have distinct failure conditions. Sync and async implementations also need separate
@@ -55,12 +61,21 @@ runtime checks even when their signatures match.
 
 Public export identities and enum values are checked by source tests. The installed-wheel check
 owns package isolation, installed version, typing marker, public domain imports, and CLI registration.
-Its command table replaces repeated wheel `--help` calls in CI. Frozen executable checks remain
-separate because bundling can fail independently of wheel installation.
+Check the installed command table in memory and launch one installed command for real. The frozen
+executable has separate checks for root, group and command help because bundling can fail independently.
 
-One unit test checks registered options across the complete CLI command tree for credential and URL
-flags. Representative group and command `--help` tests check rendering. Keep argument rejection and
-credential redaction tests for commands that handle them.
+Tests under `tests/unit/cli/` and contract modules with `cli` in the filename (such as
+`test_cli_pagination.py`) share the dicehub command tree. Pytest builds it before the first
+CLI test's function fixtures run. Each invocation gets a new parser context. Check initial
+registration and startup separately.
+Keep command definitions unchanged during a test. Use a separate Typer app for custom parser tests.
+Check all registered options for credential and URL flags. Parse every example against its command.
+Render representative help pages at each depth. Test the output format on one diagnostic and keep
+separate cases for output detection, argument rejection and credential redaction.
+
+Before adding another case, identify the defect it can catch and check whether an existing case
+already catches it. If two checks use the same result, assert both properties in one test.
+Keep a separate case when a change to one behavior could pass the other check.
 
 The shared status mapper has focused tests for success, missing errors, authentication errors, and
 redaction. Contract tests keep one failed-status case for each endpoint. For mutations, test all
@@ -71,17 +86,18 @@ request was sent once and that the error exposes no server details.
 `scripts/check_docs.py` owns relative file-link validation. Source-text searches for forbidden
 function names do not prove runtime safety and are not a substitute for behavior tests.
 
-The REST v2 contract tests cover both clients, fixed routes and credentials,
-query encoding, field mapping, cursor pages, response limits, redaction, cancellation,
-and failure without GraphQL fallback. Response safety cases cover oversized cursors,
-the resource text byte limit, and separate read and write failures when obtaining
-result credentials. Shared wire validators use representative domain cases; oversized
-cursor checks use the common `WirePage` model through both clients. Keep separate
-sync and async failure paths, publication-filter regressions, and pagination checks
-for the independent project, generic-page, and API-key implementations.
-The opt-in project comparison is in
-`tests/integration/test_live_rest_v2_projects.py`; it requires both
-`DICEHUB_LIVE_TEST=1` and `DICEHUB_LIVE_REST_V2_TEST=1`.
+`tests/contract/test_rest_v1_reads.py` runs each mapped read through REST and GraphQL in both clients
+and compares the arguments and the results. A new query fails this test until it has a REST route and
+an entry in the table, or is listed as an exception. The other REST read tests cover request rules,
+response errors, and limits once for the shared executor.
+
+`tests/contract/rest_v1_openapi.json` contains the parameter rules and response examples of the used
+routes. The server ignores unknown query parameters, so the tests check each request against these
+rules. To refresh the file, save `/api/v1/openapi.json` from a dicehub server and run:
+
+```bash
+python -m tests.contract._rest_v1_openapi openapi.json
+```
 
 ## Live tests
 
@@ -94,6 +110,12 @@ existing run. See the [managed API-key test guide](../guides/managed-api-keys.md
 an environment-provided API key or session cookie. It resolves the stable snappyHexMesh route,
 checks the returned immutable ID, and confirms that the same record appears through filtered list
 discovery. Override `DICEHUB_LIVE_TEMPLATE_ROUTE` only for a deployment without that template.
+
+`tests/integration/test_live_rest_v1_reads.py` is read-only. One case compares the OpenAPI document of
+the server with the committed parameter rules and needs no credential. The other case compares REST
+and GraphQL reads of one project and a few of its records. It needs an API key or session cookie and
+`DICEHUB_LIVE_PROJECT_ID`. Use a project without active runs, because the records must not change
+between two reads. A session cookie also covers the user and API-key reads.
 
 The discovery case in `tests/integration/test_live_groups.py` is read-only. Set
 `DICEHUB_LIVE_GROUP_ID` to one immutable group ID visible to the configured credential. The test

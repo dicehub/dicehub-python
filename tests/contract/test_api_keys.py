@@ -13,27 +13,16 @@ from dicehub import (
     ApiKeyStatus,
     ApiKeyValidityStatus,
     AuthenticationError,
-    Client,
     CreatedApiKey,
     NamespacePermission,
 )
+from tests.contract._graphql import session_client as _client
+from tests.contract._graphql import status as _status
 
 CREATED_AT = "2026-08-11T09:10:11.123"
 UPDATED_AT = "2026-08-11T10:11:12.456Z"
 LAST_USED_AT = "2026-08-11T12:11:13.789+02:00"
 EXPIRES_AT = "2026-09-11T12:11:13.789Z"
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        session_cookie="test-session-secret",
-        transport=handler,
-    )
 
 
 def _api_key(**overrides: object) -> dict[str, object]:
@@ -122,7 +111,7 @@ def test_create_uses_fixed_operation_and_returns_secret_once() -> None:
     assert secret not in created.model_dump_json()
 
 
-def test_create_accepts_app_membership_permissions() -> None:
+def test_create_accepts_app_permissions_and_normalizes_validity_timestamps() -> None:
     requested_permissions = [
         NamespacePermission.VIEW_PUBLIC_APP_MEMBERS,
         NamespacePermission.VIEW_PRIVATE_APP_MEMBERS,
@@ -136,41 +125,6 @@ def test_create_accepts_app_membership_permissions() -> None:
             "VIEW_PRIVATE_APP_MEMBERS",
             "MANAGE_APP_MEMBERS",
         ]
-        return httpx.Response(
-            200,
-            json={
-                "data": {
-                    "apiKeys": {
-                        "createApiKey": {
-                            "status": _status(),
-                            "apiKey": {
-                                **_api_key(
-                                    permissions=[
-                                        permission.value for permission in requested_permissions
-                                    ]
-                                ),
-                                "value": "one-time-secret",
-                            },
-                        }
-                    }
-                }
-            },
-            request=request,
-        )
-
-    with _client(httpx.MockTransport(handler)) as client:
-        created = client.api_keys.create(
-            namespace_id="42",
-            name="app member agent",
-            permissions=requested_permissions,
-        )
-
-    assert created.permissions == tuple(requested_permissions)
-
-
-def test_create_sends_normalized_validity_timestamps() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content)
         assert payload["variables"]["notBefore"] == "2026-08-17T07:00:00.000Z"
         assert payload["variables"]["expiresAt"] == "2026-09-17T07:00:00.000Z"
         return httpx.Response(
@@ -182,6 +136,7 @@ def test_create_sends_normalized_validity_timestamps() -> None:
                             "status": _status(),
                             "apiKey": {
                                 **_api_key(
+                                    permissions=[p.value for p in requested_permissions],
                                     notBefore="2026-08-17T07:00:00Z",
                                     expiresAt="2026-09-17T07:00:00Z",
                                     validityStatus="NOT_YET_ACTIVE",
@@ -199,11 +154,12 @@ def test_create_sends_normalized_validity_timestamps() -> None:
         created = client.api_keys.create(
             namespace_id="42",
             name="scheduled agent",
-            permissions=[NamespacePermission.VIEW_PROJECT_INFO],
+            permissions=requested_permissions,
             not_before=datetime.fromisoformat("2026-08-17T09:00:00+02:00"),
             expires_at=datetime.fromisoformat("2026-09-17T09:00:00+02:00"),
         )
 
+    assert created.permissions == tuple(requested_permissions)
     assert created.not_before == datetime(2026, 8, 17, 7, tzinfo=timezone.utc)
     assert created.expires_at == datetime(2026, 9, 17, 7, tzinfo=timezone.utc)
     assert created.validity_status is ApiKeyValidityStatus.NOT_YET_ACTIVE
@@ -300,21 +256,16 @@ def test_get_uses_fixed_operation_and_preserves_missing_as_none() -> None:
         assert client.api_keys.get(namespace_id="42", api_key_id="91") is None
 
 
-@pytest.mark.parametrize(
-    "expected",
-    [
-        (NamespacePermission.VIEW_RUN_INFO, NamespacePermission.VIEW_PROJECT_INFO),
-        (
-            NamespacePermission.DELETE_RESOURCE,
-            NamespacePermission.VIEW_RESOURCE_INFO,
-            NamespacePermission.WRITE_RESOURCE_CONTENT,
-            NamespacePermission.READ_RESOURCE_CONTENT,
-        ),
-    ],
-)
-def test_list_permissions_returns_server_order_without_local_expansion(
-    expected: tuple[NamespacePermission, ...],
-) -> None:
+def test_list_permissions_returns_server_order_without_local_expansion() -> None:
+    expected = (
+        NamespacePermission.VIEW_RUN_INFO,
+        NamespacePermission.VIEW_PROJECT_INFO,
+        NamespacePermission.DELETE_RESOURCE,
+        NamespacePermission.VIEW_RESOURCE_INFO,
+        NamespacePermission.WRITE_RESOURCE_CONTENT,
+        NamespacePermission.READ_RESOURCE_CONTENT,
+    )
+
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         assert payload["operationName"] == "ListApiKeyPermissions"

@@ -12,22 +12,16 @@ from dicehub import AsyncClient, Client
 from dicehub.errors import APIError, ConfigurationError, ProtocolError, SelectorResolutionError
 from dicehub.users import MembershipCandidate
 
-Protocol = Literal["graphql", "rest_v2"]
+ReadApi = Literal["graphql", "rest_v1"]
 
 
-def _response(protocol: Protocol, candidates: list[tuple[str, str]]) -> httpx.Response:
-    if protocol == "rest_v2":
+def _response(read_api: ReadApi, candidates: list[tuple[str, str]]) -> httpx.Response:
+    if read_api == "rest_v1":
         items = [
-            {
-                "user_id": identifier,
-                "username": username,
-                "first_name": "Private",
-                "last_name": "Details",
-                "avatar_url": None,
-            }
+            {"userId": identifier, "username": username, "firstName": "Private", "avatarUrl": None}
             for identifier, username in candidates
         ]
-        return httpx.Response(200, json={"items": items})
+        return httpx.Response(200, json=items)
     payload = {
         "status": {"succeeded": True, "error": None},
         "candidates": [
@@ -37,10 +31,10 @@ def _response(protocol: Protocol, candidates: list[tuple[str, str]]) -> httpx.Re
     return httpx.Response(200, json={"data": {"users": {"searchMembershipCandidates": payload}}})
 
 
-@pytest.mark.parametrize("protocol", ["graphql", "rest_v2"])
+@pytest.mark.parametrize("read_api", ["graphql", "rest_v1"])
 @pytest.mark.parametrize("size", [0, 2, 10])
 def test_search_returns_only_scoped_candidate_ids_and_usernames(
-    protocol: Protocol, size: int
+    read_api: ReadApi, size: int
 ) -> None:
     items = [(str(i), f"ada_{i}") for i in range(1, size + 1)]
     calls = 0
@@ -48,7 +42,7 @@ def test_search_returns_only_scoped_candidate_ids_and_usernames(
     def handle(request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        if protocol == "graphql":
+        if read_api == "graphql":
             body = json.loads(request.content)
             assert body["operationName"] == "SearchMembershipCandidates"
             assert body["variables"] == {"namespaceId": "73", "searchFilter": "ada"}
@@ -57,15 +51,15 @@ def test_search_returns_only_scoped_candidate_ids_and_usernames(
                 assert field not in body["query"]
         else:
             assert request.method == "GET"
-            assert request.url.path == "/api/v2/namespaces/73/membership-candidates"
-            assert dict(request.url.params) == {"search": "ada"}
-        return _response(protocol, items)
+            assert request.url.path == "/api/v1/namespaces/73/membership-candidates"
+            assert dict(request.url.params) == {"searchFilter": "ada"}
+        return _response(read_api, items)
 
     expected = tuple(MembershipCandidate(user_id=i, username=name) for i, name in items)
     with Client(
         base_url="https://dicehub.test",
         api_key=secrets.token_urlsafe(),
-        api_protocol=protocol,
+        read_api=read_api,
         transport=httpx.MockTransport(handle),
     ) as client:
         assert (
@@ -77,7 +71,7 @@ def test_search_returns_only_scoped_candidate_ids_and_usernames(
         async with AsyncClient(
             base_url="https://dicehub.test",
             api_key=secrets.token_urlsafe(),
-            api_protocol=protocol,
+            read_api=read_api,
             transport=httpx.MockTransport(handle),
         ) as async_client:
             assert (
@@ -91,15 +85,15 @@ def test_search_returns_only_scoped_candidate_ids_and_usernames(
     assert calls == 2
 
 
-@pytest.mark.parametrize("protocol", ["graphql", "rest_v2"])
-def test_search_rejects_invalid_scope_and_query_before_transport(protocol: Protocol) -> None:
+@pytest.mark.parametrize("read_api", ["graphql", "rest_v1"])
+def test_search_rejects_invalid_scope_and_query_before_transport(read_api: ReadApi) -> None:
     def forbidden(request: httpx.Request) -> httpx.Response:
         pytest.fail("No request expected")
 
     with Client(
         base_url="https://dicehub.test",
         api_key=secrets.token_urlsafe(),
-        api_protocol=protocol,
+        read_api=read_api,
         transport=httpx.MockTransport(forbidden),
     ) as client:
         with pytest.raises(ConfigurationError):
@@ -109,7 +103,7 @@ def test_search_rejects_invalid_scope_and_query_before_transport(protocol: Proto
                 client.users.search_membership_candidates(namespace_id="73", search_filter=value)
 
 
-@pytest.mark.parametrize("protocol", ["graphql", "rest_v2"])
+@pytest.mark.parametrize("read_api", ["graphql", "rest_v1"])
 @pytest.mark.parametrize(
     "items",
     [
@@ -120,14 +114,14 @@ def test_search_rejects_invalid_scope_and_query_before_transport(protocol: Proto
     ],
 )
 def test_search_rejects_malformed_or_oversized_results(
-    protocol: Protocol, items: list[tuple[str, str]]
+    read_api: ReadApi, items: list[tuple[str, str]]
 ) -> None:
     with (
         Client(
             base_url="https://dicehub.test",
             api_key=secrets.token_urlsafe(),
-            api_protocol=protocol,
-            transport=httpx.MockTransport(lambda request: _response(protocol, items)),
+            read_api=read_api,
+            transport=httpx.MockTransport(lambda request: _response(read_api, items)),
         ) as client,
         pytest.raises(ProtocolError) as error,
     ):
@@ -154,14 +148,14 @@ def test_denied_search_never_returns_candidates_or_server_details() -> None:
     assert "hidden-user" not in str(error.value.as_dict())
 
 
-@pytest.mark.parametrize("protocol", ["graphql", "rest_v2"])
-def test_exact_resolution_never_selects_a_prefix_match(protocol: Protocol) -> None:
+@pytest.mark.parametrize("read_api", ["graphql", "rest_v1"])
+def test_exact_resolution_never_selects_a_prefix_match(read_api: ReadApi) -> None:
     with (
         Client(
             base_url="https://dicehub.test",
             api_key=secrets.token_urlsafe(),
-            api_protocol=protocol,
-            transport=httpx.MockTransport(lambda request: _response(protocol, [("7", "adam")])),
+            read_api=read_api,
+            transport=httpx.MockTransport(lambda request: _response(read_api, [("7", "adam")])),
         ) as client,
         pytest.raises(SelectorResolutionError) as error,
     ):

@@ -7,29 +7,18 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
-    MutationOutcomeUnknownError,
     ProtocolError,
     Resource,
     ResourcePage,
     ResourceType,
     SortOrder,
 )
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
+from tests.contract._mutations import unknown_outcome
 
 NAMESPACE_ID = "101"
 RESOURCE_ID = "12345678-1234-5678-9234-567812345678"
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
 
 
 def _resource(
@@ -146,6 +135,10 @@ def test_list_uses_fixed_operation_and_returns_typed_page() -> None:
         count=1,
         cursor="next-cursor",
     )
+    with pytest.raises((TypeError, ValueError)):
+        page.resources[0].key = "data/other.bin"
+    with pytest.raises(ValueError):
+        ResourcePage.model_validate({**page.model_dump(), "unexpected": True})
 
 
 @pytest.mark.parametrize(
@@ -276,27 +269,7 @@ def test_delete_uses_exact_resource_id_without_follow_up_read() -> None:
     ],
 )
 def test_mutations_map_ambiguous_failures_without_retry(method: str, failure: str) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if failure == "transport":
-            raise httpx.ConnectError("sentinel transport details", request=request)
-        if failure == "http":
-            return httpx.Response(503, text="sentinel response", request=request)
-        if failure == "graphql":
-            return httpx.Response(
-                200,
-                json={"errors": [{"message": "sentinel GraphQL details"}]},
-                request=request,
-            )
-        return httpx.Response(200, json={"data": {"resources": {}}}, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, failure) as client:
         if method == "create_text":
             client.resources.create_text(
                 namespace_id=NAMESPACE_ID,
@@ -307,12 +280,6 @@ def test_mutations_map_ambiguous_failures_without_retry(method: str, failure: st
             client.resources.set_text(resource_id=RESOURCE_ID, content="value: 1\n")
         else:
             client.resources.delete(resource_id=RESOURCE_ID)
-
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None
-    assert captured.value.__cause__ is None
 
 
 @pytest.mark.parametrize(
@@ -403,29 +370,6 @@ def test_get_text_rejects_non_text_content_payload() -> None:
 
     with _client(transport) as client, pytest.raises(ProtocolError):
         client.resources.get_text(resource_id=RESOURCE_ID)
-
-
-def test_resource_model_is_strict_and_immutable() -> None:
-    resource = Resource(
-        resource_id=RESOURCE_ID,
-        namespace_id=NAMESPACE_ID,
-        key="data/file.bin",
-        resource_type=ResourceType.FILE,
-    )
-
-    with pytest.raises((TypeError, ValueError)):
-        resource.key = "data/other.bin"
-
-
-def test_resource_page_rejects_extra_fields() -> None:
-    with pytest.raises((TypeError, ValueError)):
-        ResourcePage(
-            resources=(),
-            offset=0,
-            count=0,
-            cursor="",
-            unexpected="must be rejected",  # type: ignore[call-arg]
-        )
 
 
 def test_resource_constants_cover_server_enum() -> None:

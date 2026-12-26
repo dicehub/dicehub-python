@@ -1,0 +1,5 @@
+[
+  {"path": ["controlDict", "endTime"], "value": 200},
+  {"path": ["controlDict", "writeInterval"], "value": 20},
+  {"path": ["controlDict", "writeAscii"], "value": true}
+]

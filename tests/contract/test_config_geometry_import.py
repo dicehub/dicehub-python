@@ -9,26 +9,18 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     GeometryImportRuns,
-    MutationOutcomeUnknownError,
     RunError,
     RunState,
     RunStatus,
 )
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._mutations import unknown_outcome
 
 CONVERSION_RUN_ID = "12345678-1234-5678-9234-567812345678"
 SETUP_RUN_ID = "87654321-4321-6789-9234-567812345678"
 UPDATED_AT = "2026-08-13T10:11:12.456Z"
 RUN_FIELDS = frozenset({"runId", "state", "executionStatus", "error", "flags", "updatedAt"})
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
 
 
 def _response(
@@ -121,44 +113,13 @@ def test_import_geometry_uses_fixed_minimal_mutation_once() -> None:
     )
 
 
-@pytest.mark.parametrize("failure", ["transport", "protocol"])
-def test_import_geometry_ambiguity_is_not_retried(failure: str) -> None:
-    calls = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        if failure == "transport":
-            raise httpx.ReadTimeout("sentinel details", request=request)
-        if failure == "http":
-            return httpx.Response(503, text="sentinel body", request=request)
-        if failure == "graphql":
-            return httpx.Response(200, json={"errors": [{"message": "sentinel"}]}, request=request)
-        return httpx.Response(200, json={"data": {"configs": {}}}, request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+def test_import_geometry_timeout_is_not_retried() -> None:
+    with unknown_outcome(_client, "timeout") as client:
         client.configs.import_geometry(config_id="301", filename="cube.stl")
-
-    assert calls == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__cause__ is None
-    assert captured.value.__context__ is None
 
 
 def test_import_geometry_success_without_conversion_run_is_unknown() -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json=_response(conversion_run=None),
-            request=request,
-        )
-    )
-
-    with _client(transport) as client, pytest.raises(MutationOutcomeUnknownError):
+    with unknown_outcome(_client, _response(conversion_run=None)) as client:
         client.configs.import_geometry(config_id="301", filename="cube.stl")
 
 

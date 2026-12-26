@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from dicehub import (
-    Client,
     GroupMemberTeam,
     GroupMemberUser,
     GroupRole,
@@ -15,21 +14,11 @@ from dicehub import (
     GroupUserMembership,
     GroupUserMembershipPage,
     MembershipVisibility,
-    MutationOutcomeUnknownError,
     ProtocolError,
 )
-
-
-def _client(transport: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=transport,
-    )
-
-
-def _status() -> dict[str, object]:
-    return {"succeeded": True, "error": None}
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import status as _status
+from tests.contract._mutations import unknown_outcome
 
 
 def _user_membership() -> dict[str, object]:
@@ -298,20 +287,5 @@ def test_malformed_membership_response_fails_closed(response: dict[str, object])
 
 
 def test_member_mutation_is_not_retried_after_transport_failure() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        raise httpx.ConnectError("sentinel transport details", request=request)
-
-    with (
-        _client(httpx.MockTransport(handler)) as client,
-        pytest.raises(MutationOutcomeUnknownError) as captured,
-    ):
+    with unknown_outcome(_client, "transport") as client:
         client.groups.add_member(group_id="73", member_id="7", role_id="3")
-
-    assert request_count == 1
-    assert captured.value.retryable is False
-    assert "sentinel" not in str(captured.value)
-    assert captured.value.__context__ is None

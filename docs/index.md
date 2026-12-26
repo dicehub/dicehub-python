@@ -15,6 +15,7 @@ CLI for automation.
 
 - [Getting started](getting-started.md)
 - [Asynchronous SDK](async.md)
+- [REST reads](rest-reads.md)
 - [Hosted onboarding decision](decisions/0001-public-onboarding.md)
 - [Authentication](authentication.md)
 - [Managed API keys](api-keys.md)
@@ -31,6 +32,7 @@ CLI for automation.
 - [Resources and storage](resources.md)
 - [Groups](groups.md)
 - [Projects](projects.md)
+- [REST project list example](../examples/list_projects_rest.py)
 - [Membership selectors](memberships.md)
 - [Runs](runs.md)
 - [API-key project creation example](../examples/create_project_with_api_key.py)
