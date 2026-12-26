@@ -19,6 +19,7 @@ from dicehub.projects.service import ProjectsService
 from dicehub.resources.service import ResourcesService
 from dicehub.runs.service import RunsService
 from dicehub.storage.service import StorageService
+from dicehub.studies.service import StudiesService
 from dicehub.teams.service import TeamsService
 from dicehub.templates.service import TemplatesService
 from dicehub.users.service import UsersService
@@ -62,6 +63,7 @@ class Client:
         self.resources = ResourcesService(executor)
         self.runs = RunsService(executor)
         self.storage = StorageService(executor)
+        self.studies = StudiesService(executor)
         self.teams = TeamsService(executor)
         self.templates = TemplatesService(executor)
         self.users = UsersService(executor)

@@ -16,6 +16,7 @@ from dicehub.cli.commands.group import group_app
 from dicehub.cli.commands.project import project_app
 from dicehub.cli.commands.resource import resource_app
 from dicehub.cli.commands.run import run_app
+from dicehub.cli.commands.study import study_app
 from dicehub.cli.commands.template import template_app
 
 app = typer.Typer(
@@ -37,6 +38,7 @@ app.add_typer(group_app, name="group", help="Manage groups and their members.")
 app.add_typer(project_app, name="project", help="Manage projects and their members.")
 app.add_typer(resource_app, name="resource", help="Manage resources and transfer files.")
 app.add_typer(run_app, name="run", help="Start, inspect, and stop runs.")
+app.add_typer(study_app, name="study", help="Start, inspect, and stop studies.")
 app.add_typer(team_app, name="team", help="Look up a team by route.")
 app.add_typer(template_app, name="template", help="Find templates for new apps.")
 app.add_typer(user_app, name="user", help="Find eligible users for a membership.")

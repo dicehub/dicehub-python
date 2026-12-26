@@ -19,6 +19,7 @@ from dicehub.projects.async_service import AsyncProjectsService
 from dicehub.resources.async_service import AsyncResourcesService
 from dicehub.runs.async_service import AsyncRunsService
 from dicehub.storage.async_service import AsyncStorageService
+from dicehub.studies.async_service import AsyncStudiesService
 from dicehub.teams.async_service import AsyncTeamsService
 from dicehub.templates.async_service import AsyncTemplatesService
 from dicehub.users.async_service import AsyncUsersService
@@ -62,6 +63,7 @@ class AsyncClient:
         self.resources = AsyncResourcesService(executor)
         self.runs = AsyncRunsService(executor)
         self.storage = AsyncStorageService(executor)
+        self.studies = AsyncStudiesService(executor)
         self.teams = AsyncTeamsService(executor)
         self.templates = AsyncTemplatesService(executor)
         self.users = AsyncUsersService(executor)

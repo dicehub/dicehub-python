@@ -39,6 +39,7 @@ with status 404. The SDK never repeats a failed REST read through GraphQL.
 | `configs.get_text()` | REST v1 |
 | `resources.get_text()` | GraphQL |
 | `runs.get_result_s3_credentials()` | GraphQL |
+| All `studies` methods | GraphQL |
 | File uploads and downloads | REST v1, also without this option |
 | Other methods that change records | GraphQL |
 

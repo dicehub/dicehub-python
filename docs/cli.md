@@ -72,7 +72,7 @@ injection, not command arguments that can appear in process listings or shell hi
 
 `https://dicehub.com` is the default origin. Set `DICEHUB_URL` when you use another deployment.
 
-Group, project, app, config, run, and template automation normally requires `DICEHUB_API_KEY`.
+Group, project, app, config, run, study, and template automation normally requires `DICEHUB_API_KEY`.
 Resource and storage commands accept either `DICEHUB_API_KEY` or `DICEHUB_SESSION_COOKIE`.
 Managed-key administration, `auth whoami`, top-level group creation, group move, and project move
 use `DICEHUB_SESSION_COOKIE`. Never set both credential variables.
@@ -175,6 +175,33 @@ Current commands:
 - `dicehub run download-results RUN_ID DESTINATION`: download a bounded result ZIP.
 - `dicehub run start CONFIG_ID --machine-type ID --yes`: start a configuration run.
 - `dicehub run stop RUN_ID --yes`: request interruption of one run.
+
+### Studies
+
+Use `dicehub study` or its alias `dicehub studies` for numbered configurations of study
+templates. Each command needs `--config-id` and an API key. Replace the sample UUID with the
+study ID from the start result. A study can start several paid runs.
+
+```bash
+dicehub study start --config-id 42 --stage meshing --stage solving \
+  --machine-type-id dh1_4x --cpu-count 4 --node-count 1 --yes
+dicehub study list --config-id 42 --limit 20 --offset 0
+dicehub study get 12345678-1234-5678-9234-567812345678 --config-id 42
+dicehub study status 12345678-1234-5678-9234-567812345678 --config-id 42
+dicehub study wait 12345678-1234-5678-9234-567812345678 --config-id 42 --timeout 900 --interval 5
+dicehub study stop 12345678-1234-5678-9234-567812345678 --config-id 42 --yes
+```
+
+Start requires `START_RUN`. Repeat `--stage` in execution order. Use `--source-study-id` to
+select a source in the same configuration. Pedestrian wind comfort studies accept
+`--configuration` (1 or 2) and repeated `--wind-direction` values in whole degrees from 0 to 359.
+Stop requires `STOP_RUN` and reports a request. Check `status` for completion. Both writes
+require `--yes`. If the outcome is unknown, check the study list before retrying.
+
+Reads require `VIEW_RUN_INFO`. The JSON result contains `data.study` for a single study.
+List returns up to 50 records under `data.studies`, with pagination under `data.page`.
+Wait checks every two seconds by default. It exits 0 for `FINISHED` or `STOPPED`, 4 for
+`STUDY_FAILED`, and 6 for `STUDY_TIMEOUT`. A timeout leaves the study running.
 
 ### Membership lookup
 

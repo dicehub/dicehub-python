@@ -12,7 +12,13 @@ from typer.core import TyperGroup
 
 from dicehub._core.defaults import DEFAULT_BASE_URL, DEFAULT_SESSION_BASE_URL
 from dicehub.cli._examples import EXAMPLES
-from dicehub.cli._usage import UsageCommand, unknown_command, usage_errors, usage_output
+from dicehub.cli._usage import (
+    UsageCommand,
+    command_name,
+    unknown_command,
+    usage_errors,
+    usage_output,
+)
 
 _ENVIRONMENT = (
     "\b\nEnvironment:\n"
@@ -31,8 +37,8 @@ class HelpGroup(TyperGroup):
     def resolve_command(
         self, ctx: Context, args: list[str]
     ) -> tuple[str | None, Command | None, list[str]]:
-        if args and args[0] == "ls" and "list" in self.commands:
-            args = ["list", *args[1:]]
+        if args:
+            args = [command_name(self, args[0]), *args[1:]]
         # Typer may consume args before it fails, so keep the word for suggestions.
         word = args[0] if args else ""
         try:
@@ -44,11 +50,6 @@ class HelpGroup(TyperGroup):
 
     @usage_errors
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
-        if ctx.parent is None:
-            # Resolve only the group position, including in 'dicehub help files ...'.
-            index = 1 if args[:1] == ["help"] else 0
-            if len(args) > index and args[index] in {"files", "resources"}:
-                args[index] = args[index][:-1]
         if ctx.parent is None and "dicehub.usage_output" not in ctx.meta:
             ctx.meta["dicehub.usage_output"] = usage_output(self, args)
         if ctx.parent is None and args[:1] == ["help"] and not ctx.resilient_parsing:

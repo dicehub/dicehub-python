@@ -293,7 +293,12 @@ def test_each_query_has_a_rest_read_or_is_a_known_exception() -> None:
         for name in re.findall(r"^query (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE)
     }
 
-    assert queries - REST_READS.keys() == {"GetResourceText", "GetRunResultFolder"}
+    assert queries - REST_READS.keys() == {
+        "GetResourceText",
+        "GetRunResultFolder",
+        "GetStudy",
+        "ListStudies",
+    }
     assert REST_READS.keys() == {name for routes, _ in _READS for name in routes}
 
 

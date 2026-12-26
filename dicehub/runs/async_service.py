@@ -17,6 +17,7 @@ from dicehub.errors import (
     ProtocolError,
     RunFailedError,
     RunTimeoutError,
+    StudyRequiredError,
     TransportError,
 )
 from dicehub.projects.models import SortOrder
@@ -375,6 +376,8 @@ class AsyncRunsService:
             },
         )
         payload = response.configs.start_run
+        if not payload.status.succeeded and payload.status.error == "STUDY_REQUIRED":
+            raise StudyRequiredError("This configuration requires a study. Use studies.start().")
         raise_for_status(payload.status)
         if payload.run is None:
             raise _unknown_mutation_outcome()

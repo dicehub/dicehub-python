@@ -12,6 +12,9 @@ read_when:
 
 # Runs
 
+For numbered configurations on study templates, use [studies](studies.md).
+The server can reject a plain run with `STUDY_REQUIRED`. This raises `StudyRequiredError`.
+
 `client.runs` exposes metadata reads, bounded wait and watch helpers, a bounded result download,
 and two independently granted mutations:
 

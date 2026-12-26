@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `client.studies` to both clients and the CLI commands `study start`, `list`, `get`, `status`,
+  `wait`, and `stop`. A study runs several stages of a numbered configuration.
+- Raise `StudyRequiredError` when `runs.start()` gets a configuration that requires a study. It is a
+  subclass of `APIError` and has the code `STUDY_REQUIRED`.
 - Add `users.search_membership_candidates()` to both clients. It returns the IDs and usernames of up
   to ten users who are eligible for membership in a group, project, or app.
 - Add the CLI commands `user search`, `user resolve`, and `team get-by-route`, and the `--name` option
