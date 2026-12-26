@@ -229,11 +229,21 @@ def get_app_by_route(
 @app_app.command("roles")
 def list_app_roles(
     app_id: Annotated[str, typer.Argument(help="Exact app ID.")],
+    name: Annotated[
+        str | None, typer.Option("--name", help="Exact role name, including case.")
+    ] = None,
     output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
 ) -> None:
     """List roles that can be assigned in one app."""
 
-    roles = _run(lambda client: client.apps.list_roles(app_id=app_id), output)
+    roles = _run(
+        lambda client: (
+            (client.apps.get_role_by_name(app_id=app_id, name=name),)
+            if name is not None
+            else client.apps.list_roles(app_id=app_id)
+        ),
+        output,
+    )
     if output is OutputFormat.JSON:
         _write_success({"roles": [_app_data(role) for role in roles]})
     else:

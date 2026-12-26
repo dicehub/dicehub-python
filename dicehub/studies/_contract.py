@@ -111,9 +111,16 @@ def start_variables(
 AMBIGUOUS = (GraphQLError, HTTPError, ProtocolError, TransportError)
 
 
-def unknown(error: DiceHubError) -> MutationOutcomeUnknownError:
+def unknown_start(error: DiceHubError) -> MutationOutcomeUnknownError:
     return MutationOutcomeUnknownError(
-        "The study request may have completed. Check the study before you retry.",
+        "The study may have started. List the studies of this configuration before you retry.",
+        request_id=error.request_id,
+    )
+
+
+def unknown_stop(error: DiceHubError) -> MutationOutcomeUnknownError:
+    return MutationOutcomeUnknownError(
+        "The study may have received the stop request. Check its status before you retry.",
         request_id=error.request_id,
     )
 

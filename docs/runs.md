@@ -86,8 +86,9 @@ Duplicate or empty enum filters are rejected locally. The default order is newes
 `get()` returns safe operational and scheduling metadata. It deliberately omits all content and
 identity-bearing fields listed above.
 
-`status()` uses a separate minimal GraphQL selection for frequent state checks. It returns one
-snapshot and never waits or polls implicitly. `state` is the current lifecycle state;
+`status()` uses a separate minimal GraphQL selection for frequent state checks. With
+[REST v1 reads](rest-reads.md), the server sends the complete run metadata instead. The method
+returns one snapshot and never waits or polls implicitly. `state` is the current lifecycle state;
 `execution_status` is a separate server value and may be absent or differ while post-processing is
 active. Timestamps are timezone-aware UTC datetimes.
 

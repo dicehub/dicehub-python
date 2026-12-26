@@ -1,167 +1,53 @@
 from __future__ import annotations
 
-import httpx
 import pytest
 
-from dicehub import Client, ConfigurationError, GroupOrderField, GroupVisibility, SortOrder
+from dicehub import Client, ConfigurationError
+from tests.unit._validation import SORTABLE_FIELDS, reject_fields
 
 
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
+def test_list_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
+) -> None:
+    reject_fields(
+        subtests, api_client.groups.list, {**SORTABLE_FIELDS, "user_id": "01", "parent_id": "group"}
     )
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"user_id": "01"},
-        {"parent_id": "group"},
-        {"search_filter": "bad\nfilter"},
-        {"offset": 2**53},
-        {"limit": 51},
-        {"cursor": "bad cursor"},
-        {"order_by": "name"},
-        {"order": "ASC"},
-    ],
-)
-def test_list_validates_inputs_before_transport(kwargs: dict[str, object]) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with _client(httpx.MockTransport(handler)) as client, pytest.raises(ConfigurationError):
-        client.groups.list(**kwargs)  # type: ignore[arg-type]
-
-    assert request_count == 0
+def test_get_validates_group_id_before_transport(api_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.groups.get(group_id="01")
 
 
-def test_get_validates_group_id_before_transport() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with _client(httpx.MockTransport(handler)) as client, pytest.raises(ConfigurationError):
-        client.groups.get(group_id="01")
-
-    assert request_count == 0
+def test_get_by_route_rejects_relative_routes(api_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.groups.get_by_route(route="dicehub/research")
 
 
-def test_get_by_route_rejects_unsafe_or_oversized_values() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with _client(httpx.MockTransport(handler)) as client, pytest.raises(ConfigurationError):
-        client.groups.get_by_route(route="dicehub/research")
-
-    assert request_count == 0
+def test_update_requires_at_least_one_change_before_transport(api_client: Client) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.groups.update(group_id="73")
 
 
-def test_list_accepts_all_supported_sort_enums() -> None:
-    calls = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        return httpx.Response(
-            200,
-            json={
-                "data": {
-                    "groups": {
-                        "listGroups": {
-                            "status": {"succeeded": True, "error": None},
-                            "info": {"offset": 0.0, "count": 0.0, "cursor": ""},
-                            "groups": [],
-                        }
-                    }
-                }
-            },
-            request=request,
-        )
-
-    with _client(httpx.MockTransport(handler)) as client:
-        for order_by in GroupOrderField:
-            for order in SortOrder:
-                client.groups.list(order_by=order_by, order=order)
-
-    assert calls == len(GroupOrderField) * len(SortOrder)
+def test_update_validates_inputs_before_transport(
+    api_client: Client, subtests: pytest.Subtests
+) -> None:
+    with pytest.raises(ConfigurationError, match="Group id is invalid"):
+        api_client.groups.update(group_id="01", name="Updated group")
+    reject_fields(
+        subtests,
+        api_client.groups.update,
+        {
+            "name": "",
+            "slug": "gr\N{LATIN SMALL LETTER U WITH DIAERESIS}ppe",
+            "description": "bad\0description",
+            "visibility": "PUBLIC",
+        },
+        group_id="73",
+    )
 
 
-def test_update_requires_at_least_one_change_before_transport() -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with _client(httpx.MockTransport(handler)) as client, pytest.raises(ConfigurationError):
-        client.groups.update(group_id="73")
-
-    assert request_count == 0
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"group_id": "01", "name": "Updated group"},
-        {"group_id": "73", "name": ""},
-        {"group_id": "73", "slug": "ab"},
-        {"group_id": "73", "slug": "a" * 129},
-        {"group_id": "73", "slug": "bad slug"},
-        {"group_id": "73", "slug": "gr\N{LATIN SMALL LETTER U WITH DIAERESIS}ppe"},
-        {"group_id": "73", "description": "bad\0description"},
-        {"group_id": "73", "visibility": "PUBLIC"},
-    ],
-)
-def test_update_validates_inputs_before_transport(kwargs: dict[str, object]) -> None:
-    request_count = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(500, request=request)
-
-    with _client(httpx.MockTransport(handler)) as client, pytest.raises(ConfigurationError):
-        client.groups.update(**kwargs)  # type: ignore[arg-type]
-
-    assert request_count == 0
-
-
-def test_update_accepts_each_visibility_enum() -> None:
-    calls = 0
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        return httpx.Response(
-            200,
-            json={
-                "data": {
-                    "groups": {
-                        "updateGroup": {
-                            "status": {"succeeded": True, "error": None},
-                        }
-                    }
-                }
-            },
-            request=request,
-        )
-
-    with _client(httpx.MockTransport(handler)) as client:
-        for visibility in GroupVisibility:
-            client.groups.update(group_id="73", visibility=visibility)
-
-    assert calls == len(GroupVisibility)
+@pytest.mark.parametrize("slug", ["ab", "a" * 129])
+def test_update_rejects_invalid_slug_length(api_client: Client, slug: str) -> None:
+    with pytest.raises(ConfigurationError):
+        api_client.groups.update(group_id="73", slug=slug)

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from secrets import token_urlsafe
+from unittest.mock import Mock
 
 import pytest
 from typer.testing import CliRunner
@@ -21,115 +23,56 @@ def _exception_chain_text(error: BaseException | None) -> str:
     return " ".join(values)
 
 
-class _ForbiddenClient:
-    def __init__(self, **kwargs: object) -> None:
-        raise AssertionError("Client must not be constructed for invalid credentials.")
+_KEY = token_urlsafe()
+_COOKIE = token_urlsafe()
+_ORIGIN = {"DICEHUB_URL": "https://dicehub.test"}
+_BOTH = {**_ORIGIN, "DICEHUB_API_KEY": _KEY, "DICEHUB_SESSION_COOKIE": _COOKIE}
+_CONFLICT = "DICEHUB_API_KEY and DICEHUB_SESSION_COOKIE are mutually exclusive."
+_SESSION_ONLY = "DICEHUB_SESSION_COOKIE is not supported for this command; use DICEHUB_API_KEY."
 
 
 @pytest.mark.parametrize(
-    ("arguments", "environment", "expected_code"),
+    ("arguments", "environment", "exit_code", "message"),
     [
+        (["list"], _BOTH, 2, _CONFLICT),
+        (["create", "--name", "Demo", "--slug", "demo"], _BOTH, 2, _CONFLICT),
+        (["get", "41"], {"DICEHUB_API_KEY": "", "DICEHUB_SESSION_COOKIE": _COOKIE}, 2, _CONFLICT),
+        (["list"], {**_ORIGIN, "DICEHUB_API_KEY": ""}, 3, "DICEHUB_API_KEY must not be empty."),
         (
-            ["project", "list"],
-            {
-                "DICEHUB_API_KEY": "sentinel-api-key",
-                "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-                "DICEHUB_URL": "https://dicehub.test",
-            },
-            "CONFIGURATION_ERROR",
-        ),
-        (
-            ["project", "create", "--name", "Demo", "--slug", "demo"],
-            {
-                "DICEHUB_API_KEY": "sentinel-api-key",
-                "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-                "DICEHUB_URL": "https://dicehub.test",
-            },
-            "CONFIGURATION_ERROR",
-        ),
-        (
-            ["project", "get", "41"],
-            {
-                "DICEHUB_API_KEY": "",
-                "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            },
-            "CONFIGURATION_ERROR",
-        ),
-        (
-            ["project", "list"],
-            {"DICEHUB_API_KEY": "", "DICEHUB_URL": "https://dicehub.test"},
-            "AUTH_REQUIRED",
-        ),
-        (
-            ["project", "get", "41"],
+            ["get", "41"],
             {"DICEHUB_SESSION_COOKIE": ""},
-            "AUTH_REQUIRED",
+            3,
+            "DICEHUB_SESSION_COOKIE must not be empty.",
         ),
+        (["get", "41"], {**_ORIGIN, "DICEHUB_SESSION_COOKIE": _COOKIE}, 2, _SESSION_ONLY),
+        (["get", "41"], _ORIGIN, 3, "DICEHUB_API_KEY is required."),
     ],
 )
-def test_project_commands_reject_ambiguous_or_blank_credentials(
+def test_project_credentials_fail_before_client_construction(
     monkeypatch: pytest.MonkeyPatch,
     arguments: list[str],
     environment: dict[str, str],
-    expected_code: str,
+    exit_code: int,
+    message: str,
 ) -> None:
-    monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
-    monkeypatch.delenv("DICEHUB_SESSION_COOKIE", raising=False)
-    monkeypatch.delenv("DICEHUB_URL", raising=False)
-    monkeypatch.setattr(project_commands, "Client", _ForbiddenClient)
-    result = runner.invoke(cli_module.app, arguments, env=environment)
+    for name in _BOTH:
+        monkeypatch.delenv(name, raising=False)
+    constructor = Mock(side_effect=AssertionError("Unexpected client construction"))
+    monkeypatch.setattr(project_commands, "Client", constructor)
+    result = runner.invoke(cli_module.app, ["project", *arguments], env=environment)
 
-    assert result.exit_code in {2, 3}
-    payload = json.loads(result.stdout)
-    assert payload["error"]["code"] == expected_code
-    combined = result.stdout + result.stderr + _exception_chain_text(result.exception)
-    assert "sentinel-api-key" not in combined
-    assert "sentinel-session-secret" not in combined
-
-
-def test_normal_command_rejects_session_before_client_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
-    monkeypatch.delenv("DICEHUB_SESSION_COOKIE", raising=False)
-    monkeypatch.delenv("DICEHUB_URL", raising=False)
-    monkeypatch.setattr(project_commands, "Client", _ForbiddenClient)
-
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get", "41"],
-        env={
-            "DICEHUB_SESSION_COOKIE": "sentinel-session-secret",
-            "DICEHUB_URL": "https://dicehub.test",
+    assert constructor.mock_calls == []
+    assert result.exit_code == exit_code
+    assert result.stderr == ""
+    assert json.loads(result.stdout) == {
+        "schema_version": "dicehub.cli/v1",
+        "ok": False,
+        "data": None,
+        "error": {
+            "code": "CONFIGURATION_ERROR" if exit_code == 2 else "AUTH_REQUIRED",
+            "message": message,
+            "retryable": False,
         },
-    )
-
-    assert result.exit_code == 2
-    assert json.loads(result.stdout)["error"] == {
-        "code": "CONFIGURATION_ERROR",
-        "message": "DICEHUB_SESSION_COOKIE is not supported for this command; use DICEHUB_API_KEY.",
-        "retryable": False,
     }
-    assert "sentinel-session-secret" not in result.stdout + result.stderr
-
-
-def test_normal_command_requires_api_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
-    monkeypatch.delenv("DICEHUB_SESSION_COOKIE", raising=False)
-    monkeypatch.delenv("DICEHUB_URL", raising=False)
-    monkeypatch.setattr(project_commands, "Client", _ForbiddenClient)
-
-    result = runner.invoke(
-        cli_module.app,
-        ["project", "get", "41"],
-        env={"DICEHUB_URL": "https://dicehub.test"},
-    )
-
-    assert result.exit_code == 3
-    assert json.loads(result.stdout)["error"] == {
-        "code": "AUTH_REQUIRED",
-        "message": "DICEHUB_API_KEY is required.",
-        "retryable": False,
-    }
+    combined = result.stdout + _exception_chain_text(result.exception)
+    assert _KEY not in combined and _COOKIE not in combined

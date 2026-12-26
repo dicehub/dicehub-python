@@ -71,7 +71,7 @@ def test_start_forwards_ordered_stages_and_directions(client: MagicMock) -> None
             "0",
             "--source-study-id",
             STUDY_ID,
-            "--force",
+            "--yes",
         ],
     )
     assert result.exit_code == 0, result.output

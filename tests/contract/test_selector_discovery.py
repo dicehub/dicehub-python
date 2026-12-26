@@ -10,10 +10,7 @@ from dicehub import AsyncClient, Client
 from dicehub.errors import APIError, ConfigurationError, ProtocolError, SelectorResolutionError
 from dicehub.teams import Team
 from dicehub.users import MembershipCandidate
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
+from tests.contract._graphql import status as _status
 
 
 def _candidate(*, username: str = "ada", user_id: str = "7") -> dict[str, object]:

@@ -90,6 +90,9 @@ Current commands:
 - `dicehub api-key update NAMESPACE_ID API_KEY_ID --name NAME`: replace the name and optionally
   the complete permission set.
 - `dicehub api-key revoke API_KEY_ID --yes`: permanently revoke one key.
+- `dicehub user search NAMESPACE_ID --search TEXT` lists up to ten eligible users.
+- `dicehub user resolve NAMESPACE_ID --username USERNAME` finds one exact eligible username.
+- `dicehub team get-by-route ROUTE` finds one visible team by canonical route.
 - `dicehub group list`: list visible groups with bounded pagination and filters.
 - `dicehub group get GROUP_ID`: resolve one group by immutable ID.
 - `dicehub group get-by-route ROUTE`: resolve one group by exact route.
@@ -122,17 +125,26 @@ Current commands:
 - `dicehub app members remove APP_ID MEMBER_ID --yes`: remove a direct member.
 - `dicehub config list APP_ID`: list configuration metadata visible inside one app.
 - `dicehub config get CONFIG_ID`: resolve one configuration by immutable ID.
+- `dicehub config set-default CONFIG_ID --yes` selects the app default with a session and `EDIT_APP`.
 - `dicehub config create APP_ID`: create a configuration in one app.
 - `dicehub config update CONFIG_ID`: update a configuration's name or description.
 - `dicehub config delete CONFIG_ID --yes`: delete an entire non-default configuration.
+- `dicehub config import-geometry --config-id ID --filename FILE --yes` starts STL conversion.
 - `dicehub config content list CONFIG_ID --area AREA`: list text or file entries.
 - `dicehub config content get-text CONFIG_ID PATH`: read one UTF-8 text resource.
 - `dicehub config content set-text CONFIG_ID PATH SOURCE`: replace text from a local file.
+- `dicehub config content set-values --config-id ID --path PATH --file FILE` updates YAML values.
 - `dicehub config content upload CONFIG_ID PATH SOURCE`: stream a local binary file.
 - `dicehub config content download CONFIG_ID PATH DESTINATION`: stream a binary file locally.
 - `dicehub config content delete CONFIG_ID PATH --area AREA --yes`: delete content permanently.
 - `dicehub resource list NAMESPACE_ID`: list generic resource metadata below `data/`.
 - `dicehub resource get RESOURCE_ID`: resolve one generic resource by immutable ID.
+- `dicehub resource get-by-key NAMESPACE_ID PATH` resolves a resource by path.
+- `dicehub resource get-text RESOURCE_ID` reads UTF-8 content.
+- `dicehub resource create-text --namespace-id ID --path PATH --file SOURCE --yes` creates or replaces text.
+- `dicehub resource set-text RESOURCE_ID --file SOURCE --yes` replaces text by ID.
+- `dicehub file list --run-id RUN_ID` lists result entries for one run.
+- `dicehub file download FILE_ID --destination PATH` downloads one entry to a new file.
 - `dicehub resource upload NAMESPACE_ID PATH SOURCE`: upload one local binary file.
 - `dicehub resource download NAMESPACE_ID PATH DESTINATION`: download one binary file locally.
 - `dicehub resource delete RESOURCE_ID --yes`: delete one generic resource by immutable ID.
@@ -184,12 +196,20 @@ Start requires `START_RUN`. Repeat `--stage` in execution order. Use `--source-s
 select a source in the same configuration. Pedestrian wind comfort studies accept
 `--configuration` (1 or 2) and repeated `--wind-direction` values in whole degrees from 0 to 359.
 Stop requires `STOP_RUN` and reports a request. Check `status` for completion. Both writes
-require `--yes` or `--force`. If the outcome is unknown, check the study list before retrying.
+require `--yes`. If the outcome is unknown, check the study list before retrying.
 
 Reads require `VIEW_RUN_INFO`. The JSON result contains `data.study` for a single study.
 List returns up to 50 records under `data.studies`, with pagination under `data.page`.
 Wait checks every two seconds by default. It exits 0 for `FINISHED` or `STOPPED`, 4 for
 `STUDY_FAILED`, and 6 for `STUDY_TIMEOUT`. A timeout leaves the study running.
+
+### Membership lookup
+
+Use `DICEHUB_API_KEY` for user and team lookups. A user search requires permission to manage
+members of the target group, project, or app. Supply 3 to 254 printable characters without `@`.
+The result contains only IDs and usernames. Use `--name NAME` with `group roles`, `project roles`,
+or `app roles` to check one exact, case-sensitive role name. See
+[membership selectors](memberships.md) for examples and permissions.
 
 ### Managed API-key administration
 
@@ -384,6 +404,25 @@ from a local source file; content never needs to appear in a command argument. D
 explicit destination and refuse to overwrite unless `--overwrite` is supplied. Content deletion
 requires the exact content area, relative path, and `--yes`.
 
+To update YAML values, pass a [JSON array](../examples/config_updates.json) with
+`--file FILE` or pipe it to `--file -`. Use a regular UTF-8 file, up to 2 MiB.
+The CLI rejects symbolic links, duplicate JSON fields and duplicate update paths.
+The SDK checks each update before sending the batch in one request.
+
+```bash
+printf '%s\n' '[{"path":["controlDict","endTime"],"value":200}]' | \
+  dicehub config content set-values --config-id 301 --path solver/control.yaml --file -
+```
+
+To start [geometry import](configs.md#import-stl-geometry), use the bare filename of an STL
+already uploaded to the configuration. The command requires `--yes` because runs can incur
+charges. It returns `data.conversion_run` and `data.setup_run`. The latter can be null.
+Use `dicehub run wait` for the conversion run and then for the setup run if present.
+
+```bash
+dicehub config import-geometry --config-id 301 --filename cube.stl --yes
+```
+
 Whole-config deletion is a separate top-level command. It requires the exact immutable config ID
 and `--yes` before any client is constructed. The server refuses default-config deletion and
 enforces the key's fixed scope. If the command reports `MUTATION_OUTCOME_UNKNOWN`, the config may
@@ -391,6 +430,10 @@ already be gone; reconcile that exact ID with an independently authorized identi
 replay the command blindly.
 
 ### Generic resources and storage
+
+See [resources and storage](resources.md) for aliases, piped text input, result paths, and
+transfer limits. The `file` command uses `--destination` for the local path. The `--output`
+option selects JSON or text.
 
 The singular `resource` command lists and resolves generic resources below the namespace `data/`
 root. It also uploads and downloads binary files through the fixed storage route:

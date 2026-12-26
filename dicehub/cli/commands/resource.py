@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
@@ -10,7 +11,8 @@ from pydantic import BaseModel
 from dicehub.cli._runtime import fail, run_with_client
 from dicehub.cli.output import CLI_SCHEMA_VERSION, OutputFormat, terminal_safe, write_json
 from dicehub.client import Client
-from dicehub.errors import ConfigurationError
+from dicehub.errors import ConfigurationError, ProtocolError
+from dicehub.resources._validation import MAX_TEXT_BYTES
 from dicehub.resources.models import Resource, ResourceType
 
 _Result = TypeVar("_Result")
@@ -126,6 +128,108 @@ def get_resource(
         _write_success({"resource": _model_data(resource)})
     else:
         _write_resource_text(resource)
+
+
+@resource_app.command("get-by-key")
+def get_resource_by_key(
+    namespace_id: Annotated[str, typer.Argument(help="Exact namespace ID.")],
+    path: Annotated[str, typer.Argument(help="Relative path inside the data root.")],
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Resolve a resource by namespace and data path."""
+
+    def resolve(client: Client) -> Resource:
+        resource = client.resources.get_by_key(namespace_id=namespace_id, path=path)
+        if resource.namespace_id != namespace_id or resource.key != f"data/{path}":
+            raise ProtocolError("dicehub returned a different resource.")
+        return resource
+
+    resource = _run(resolve, output)
+    if output is OutputFormat.JSON:
+        _write_success({"resource": _model_data(resource)})
+    else:
+        _write_resource_text(resource)
+
+
+@resource_app.command("get-text")
+def get_resource_text(
+    resource_id: Annotated[str, typer.Argument(help="Exact immutable resource UUID.")],
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Read the UTF-8 content of a text resource."""
+    content = _run(lambda client: client.resources.get_text(resource_id=resource_id), output)
+    if output is OutputFormat.JSON:
+        _write_success({"content": content})
+    else:
+        typer.echo(terminal_safe(content))
+
+
+def _read_text(source: Path) -> str:
+    try:
+        if source == Path("-"):
+            if sys.stdin.isatty():
+                raise ConfigurationError("Use a pipe or a file for resource text.")
+            data = sys.stdin.buffer.read(MAX_TEXT_BYTES + 1)
+        else:
+            if not source.is_file():
+                raise ConfigurationError("Resource text requires a regular file.")
+            with source.open("rb") as stream:
+                data = stream.read(MAX_TEXT_BYTES + 1)
+        if len(data) > MAX_TEXT_BYTES:
+            raise ConfigurationError("Resource text must be at most 2 MiB.")
+        return data.decode("utf-8")
+    except (OSError, ValueError):
+        pass
+    raise ConfigurationError("Could not read the UTF-8 resource text source.")
+
+
+_TEXT_SOURCE = typer.Option("--file", help="UTF-8 file or - for piped input. Maximum 2 MiB.")
+_CONFIRM = typer.Option("--yes", help="Confirm the change.")
+
+
+@resource_app.command("create-text")
+def create_resource_text(
+    namespace_id: Annotated[str, typer.Option("--namespace-id", help="Exact namespace ID.")],
+    path: Annotated[str, typer.Option("--path", help="Relative path inside the data root.")],
+    source: Annotated[Path, _TEXT_SOURCE],
+    yes: Annotated[bool, _CONFIRM] = False,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Create or replace a text resource at a path from a UTF-8 file or pipe."""
+    if not yes:
+        fail(ConfigurationError("Resource creation requires --yes."), output)
+    _run(
+        lambda client: client.resources.create_text(
+            namespace_id=namespace_id, path=path, content=_read_text(source)
+        ),
+        output,
+    )
+    if output is OutputFormat.JSON:
+        _write_success({"namespace_id": namespace_id, "path": path})
+    else:
+        typer.echo(f"Created resource {terminal_safe(path)}.")
+
+
+@resource_app.command("set-text")
+def set_resource_text(
+    resource_id: Annotated[str, typer.Argument(help="Exact immutable resource UUID.")],
+    source: Annotated[Path, _TEXT_SOURCE],
+    yes: Annotated[bool, _CONFIRM] = False,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Replace resource text from a UTF-8 file or pipe."""
+    if not yes:
+        fail(ConfigurationError("Resource editing requires --yes."), output)
+    _run(
+        lambda client: client.resources.set_text(
+            resource_id=resource_id, content=_read_text(source)
+        ),
+        output,
+    )
+    if output is OutputFormat.JSON:
+        _write_success({"resource_id": resource_id})
+    else:
+        typer.echo(f"Updated resource {terminal_safe(resource_id)}.")
 
 
 @resource_app.command("upload")

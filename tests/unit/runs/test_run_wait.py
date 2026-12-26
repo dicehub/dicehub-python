@@ -124,30 +124,21 @@ def test_wait_returns_finished_and_caps_each_request_to_remaining_deadline(
     assert clock.sleeps == [2]
 
 
-def test_request_timeout_cap_never_loosens_the_client_timeout(clock: _Clock) -> None:
+@pytest.mark.parametrize(
+    ("state", "client_timeout", "deadline", "expected_cap"),
+    [("FINISHED", 1.5, 30, 1.5), ("STOPPED", 10, 5, 5)],
+)
+def test_terminal_first_poll_caps_the_timeout_and_never_sleeps(
+    state: str, client_timeout: float, deadline: float, expected_cap: float, clock: _Clock
+) -> None:
     timeout_caps: list[float] = []
-    handler = _sequence_handler(
-        [("FINISHED", "2026-08-11T10:11:12Z")],
-        timeout_caps,
-    )
+    handler = _sequence_handler([(state, "2026-08-11T10:11:12Z")], timeout_caps)
 
-    with _client(handler, timeout=1.5) as client:
-        client.runs.wait(run_id=RUN_ID, timeout_seconds=30, poll_seconds=2)
+    with _client(handler, timeout=client_timeout) as client:
+        status = client.runs.wait(run_id=RUN_ID, timeout_seconds=deadline)
 
-    assert timeout_caps == [1.5]
-    assert clock.sleeps == []
-
-
-def test_wait_returns_stopped_without_sleep(clock: _Clock) -> None:
-    handler = _sequence_handler(
-        [("STOPPED", "2026-08-11T10:11:12Z")],
-        [],
-    )
-
-    with _client(handler) as client:
-        status = client.runs.wait(run_id=RUN_ID, timeout_seconds=5)
-
-    assert status.state is RunState.STOPPED
+    assert timeout_caps == [expected_cap]
+    assert status.state is RunState(state)
     assert clock.sleeps == []
 
 

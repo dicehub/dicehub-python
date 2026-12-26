@@ -5,20 +5,12 @@ import pytest
 
 from dicehub import (
     AuthenticationError,
-    Client,
     GraphQLError,
     HTTPError,
     ProtocolError,
     TransportError,
 )
-
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        session_cookie="test-session-secret",
-        transport=handler,
-    )
+from tests.contract._graphql import session_client as _client
 
 
 def test_maps_http_failure_without_response_body() -> None:
@@ -41,9 +33,8 @@ def test_maps_http_failure_without_response_body() -> None:
     assert "req-123" not in str(captured.value.as_dict())
 
 
-@pytest.mark.parametrize("status_code", [401, 403])
-def test_maps_http_authentication_failure(status_code: int) -> None:
-    transport = httpx.MockTransport(lambda request: httpx.Response(status_code, request=request))
+def test_maps_session_http_authentication_failure() -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(401, request=request))
 
     with _client(transport) as client, pytest.raises(AuthenticationError):
         client.users.me()

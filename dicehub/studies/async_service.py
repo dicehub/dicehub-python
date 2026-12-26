@@ -13,16 +13,10 @@ from dicehub.studies.models import Study, StudyPage
 
 
 class AsyncStudiesService:
-    def __init__(self, graphql: AsyncGraphQLExecutor, *, enabled: bool = True) -> None:
+    def __init__(self, graphql: AsyncGraphQLExecutor) -> None:
         self._graphql = graphql
-        self._enabled = enabled
-
-    def _check(self) -> None:
-        if not self._enabled:
-            raise ConfigurationError("Studies require the GraphQL protocol.")
 
     async def list(self, *, config_id: str, limit: int = 20, offset: int = 0) -> StudyPage:
-        self._check()
         result = await self._graphql.execute(
             operation_name="ListStudies",
             query=wire.LIST,
@@ -35,7 +29,6 @@ class AsyncStudiesService:
         return await self._get(config_id, study_id, None)
 
     async def _get(self, config_id: str, study_id: str, remaining: float | None) -> Study:
-        self._check()
         result = await self._graphql.execute(
             operation_name="GetStudy",
             query=wire.GET,
@@ -79,7 +72,6 @@ class AsyncStudiesService:
         wind_directions: Sequence[int] = (),
         source_study_id: str | None = None,
     ) -> Study:
-        self._check()
         variables = contract.start_variables(
             config_id,
             stages,
@@ -99,11 +91,10 @@ class AsyncStudiesService:
             )
             return contract.detail(result.data, config_id)
         except contract.AMBIGUOUS as error:
-            mapped = contract.unknown(error)
+            mapped = contract.unknown_start(error)
         raise mapped
 
     async def stop(self, *, config_id: str, study_id: str) -> None:
-        self._check()
         variables = contract.target(config_id, study_id)
         try:
             result = await self._graphql.execute(
@@ -112,5 +103,5 @@ class AsyncStudiesService:
             contract.stopped(result.data)
             return
         except contract.AMBIGUOUS as error:
-            mapped = contract.unknown(error)
+            mapped = contract.unknown_stop(error)
         raise mapped

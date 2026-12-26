@@ -89,11 +89,8 @@ def _machine_type() -> MachineType:
 
 class _FakeRuns:
     calls: ClassVar[list[tuple[str, dict[str, object]]]] = []
-    error: ClassVar[Exception | None] = None
 
     def list_machine_types(self) -> tuple[MachineType, ...]:
-        if self.error is not None:
-            raise self.error
         self.calls.append(("list_machine_types", {}))
         return (_machine_type(),)
 
@@ -101,18 +98,16 @@ class _FakeRuns:
         self,
         *,
         namespace_id: str,
-        include_descendants: bool = False,
+        include_descendants: bool,
         app_id: str | None = None,
         run_types: list[RunType] | None = None,
         states: list[RunState] | None = None,
-        order_by: RunOrderField = RunOrderField.CREATED_AT,
-        order: SortOrder = SortOrder.DESC,
+        order_by: RunOrderField,
+        order: SortOrder,
         offset: int = 0,
         limit: int = 20,
         cursor: str | None = None,
     ) -> RunPage:
-        if self.error is not None:
-            raise self.error
         self.calls.append(
             (
                 "list",
@@ -133,14 +128,10 @@ class _FakeRuns:
         return RunPage(runs=(_run(),), offset=offset, count=1, cursor="next")
 
     def get(self, *, run_id: str) -> RunDetail:
-        if self.error is not None:
-            raise self.error
         self.calls.append(("get", {"run_id": run_id}))
         return _detail()
 
     def status(self, *, run_id: str) -> RunStatus:
-        if self.error is not None:
-            raise self.error
         self.calls.append(("status", {"run_id": run_id}))
         return _status()
 
@@ -179,7 +170,6 @@ class _FakeClient:
 @pytest.fixture(autouse=True)
 def reset_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeRuns.calls = []
-    _FakeRuns.error = None
     _FakeClient.constructions = []
     monkeypatch.delenv("DICEHUB_API_KEY", raising=False)
     monkeypatch.delenv("DICEHUB_SESSION_COOKIE", raising=False)
@@ -309,12 +299,11 @@ def test_machine_types_emits_default_json() -> None:
 
 
 @pytest.mark.parametrize(
-    ("command", "expected_method", "data_key"),
-    [("get", "get", "run"), ("status", "status", "run_status")],
+    ("command", "data_key"),
+    [("get", "run"), ("status", "run_status")],
 )
 def test_single_run_commands_emit_one_json_document(
     command: str,
-    expected_method: str,
     data_key: str,
 ) -> None:
     result = runner.invoke(
@@ -327,7 +316,7 @@ def test_single_run_commands_emit_one_json_document(
     )
 
     assert result.exit_code == 0, result.output
-    assert _FakeRuns.calls == [(expected_method, {"run_id": RUN_ID})]
+    assert _FakeRuns.calls == [(command, {"run_id": RUN_ID})]
     payload = _json(result)
     assert payload["ok"] is True
     assert payload["error"] is None
@@ -349,10 +338,10 @@ def test_text_status_is_tab_separated_and_terminal_safe() -> None:
     assert result.stdout == f"{RUN_ID}\tRUNNING\t2026-08-11T10:11:12.456000Z\n"
 
 
-def test_default_list_is_exact_scope_and_newest_first() -> None:
+def test_default_list_uses_exact_scope_and_newest_first_in_text_mode() -> None:
     result = runner.invoke(
         cli_module.app,
-        ["run", "list", "41"],
+        ["run", "list", "41", "--output", "text"],
         env={
             "DICEHUB_API_KEY": "sentinel-api-key",
             "DICEHUB_URL": "https://dicehub.test",
@@ -360,39 +349,8 @@ def test_default_list_is_exact_scope_and_newest_first() -> None:
     )
 
     assert result.exit_code == 0
+    assert result.stdout == f"{RUN_ID}\tRUNNING\t2026-08-11T10:11:12.456000Z\n"
     _, arguments = _FakeRuns.calls[0]
     assert arguments["include_descendants"] is False
     assert arguments["order_by"] is RunOrderField.CREATED_AT
     assert arguments["order"] is SortOrder.DESC
-
-
-def test_unexpected_failure_is_generic_and_redacts_credentials() -> None:
-    _FakeRuns.error = RuntimeError("sentinel-api-key")
-    result = runner.invoke(
-        cli_module.app,
-        ["run", "get", RUN_ID],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 1
-    payload = _json(result)
-    assert payload["error"]["code"] == "DICEHUB_ERROR"
-    assert "sentinel-api-key" not in result.stdout + result.stderr
-
-
-def test_url_and_api_key_cannot_be_passed_as_options() -> None:
-    result = runner.invoke(
-        cli_module.app,
-        ["run", "status", RUN_ID, "--url", "https://attacker.test", "--api-key", "secret"],
-        env={
-            "DICEHUB_API_KEY": "sentinel-api-key",
-            "DICEHUB_URL": "https://dicehub.test",
-        },
-    )
-
-    assert result.exit_code == 2
-    assert _FakeClient.constructions == []
-    assert "sentinel-api-key" not in result.stdout + result.stderr

@@ -70,13 +70,13 @@ def start_study(
     ] = None,
     yes: Annotated[
         bool,
-        typer.Option("--yes", "--force", "-f", help="Confirm use of paid compute and storage."),
+        typer.Option("--yes", help="Confirm use of paid compute and storage."),
     ] = False,
     output: _Output = OutputFormat.JSON,
 ) -> None:
     """Start a study. A study can create several paid runs."""
     if not yes:
-        fail(ConfigurationError("Study start requires --yes or --force."), output)
+        fail(ConfigurationError("Study start requires --yes."), output)
     study = _run(
         lambda client: client.studies.start(
             config_id=config_id,
@@ -161,14 +161,12 @@ def wait_study(
 def stop_study(
     study_id: _StudyId,
     config_id: _ConfigId,
-    yes: Annotated[
-        bool, typer.Option("--yes", "--force", "-f", help="Confirm the stop request.")
-    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm the stop request.")] = False,
     output: _Output = OutputFormat.JSON,
 ) -> None:
     """Request a stop. Check status to confirm completion."""
     if not yes:
-        fail(ConfigurationError("Study stop requires --yes or --force."), output)
+        fail(ConfigurationError("Study stop requires --yes."), output)
     _run(lambda client: client.studies.stop(config_id=config_id, study_id=study_id), output)
     if output is OutputFormat.JSON:
         _success({"study_id": study_id, "config_id": config_id, "stop_requested": True})

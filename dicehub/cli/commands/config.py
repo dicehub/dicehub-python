@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
@@ -10,6 +8,7 @@ import typer
 from pydantic import BaseModel
 
 from dicehub.cli._runtime import fail, run_with_client
+from dicehub.cli.commands._config_files import download_file, read_updates, read_utf8, upload_file
 from dicehub.cli.output import CLI_SCHEMA_VERSION, OutputFormat, terminal_safe, write_json
 from dicehub.client import Client
 from dicehub.configs.models import ConfigContentArea
@@ -70,89 +69,6 @@ def _content_entry_data(entry: BaseModel) -> dict[str, Any]:
     return entry.model_dump(mode="json")
 
 
-def _read_utf8(path: Path) -> str:
-    content: str | None = None
-    try:
-        content = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        pass
-    if content is None:
-        raise ConfigurationError("Could not read the UTF-8 config text source.")
-    return content
-
-
-def _upload_file(client: Client, config_id: str, config_path: str, source: Path) -> int:
-    size: int | None = None
-    uploaded = False
-    try:
-        size = source.stat().st_size
-        with source.open("rb") as stream:
-            client.configs.upload_file(
-                config_id=config_id,
-                path=config_path,
-                source=stream,
-            )
-        uploaded = True
-    except OSError:
-        pass
-    if size is None or not uploaded:
-        raise ConfigurationError("Could not read the config file source.")
-    return size
-
-
-def _download_file(
-    client: Client,
-    config_id: str,
-    config_path: str,
-    destination: Path,
-    overwrite: bool,
-) -> int:
-    if not destination.parent.is_dir():
-        raise ConfigurationError("Config file destination directory does not exist.")
-    if destination.exists() and not overwrite:
-        raise ConfigurationError("Config file destination already exists; use --overwrite.")
-
-    temporary_path: Path | None = None
-    direct_destination_created = False
-    try:
-        if overwrite:
-            descriptor, name = tempfile.mkstemp(
-                prefix=f".{destination.name}.",
-                dir=destination.parent,
-            )
-            temporary_path = Path(name)
-            with os.fdopen(descriptor, "wb") as stream:
-                count = client.configs.download_file(
-                    config_id=config_id,
-                    path=config_path,
-                    destination=stream,
-                )
-            os.replace(temporary_path, destination)
-            temporary_path = None
-            return count
-
-        with destination.open("xb") as stream:
-            direct_destination_created = True
-            count = client.configs.download_file(
-                config_id=config_id,
-                path=config_path,
-                destination=stream,
-            )
-        direct_destination_created = False
-        return count
-    except OSError:
-        if direct_destination_created:
-            destination.unlink(missing_ok=True)
-    except Exception:
-        if direct_destination_created:
-            destination.unlink(missing_ok=True)
-        raise
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
-    raise ConfigurationError("Could not write the config file destination.")
-
-
 @config_app.command("create")
 def create_config(
     app_id: Annotated[str, typer.Argument(help="Exact destination app ID.")],
@@ -188,6 +104,27 @@ def create_config(
         _write_success({"config": _config_data(config)})
     else:
         _write_config_text(config)
+
+
+@config_app.command("set-default")
+def set_default_config(
+    config_id: Annotated[str, typer.Argument(help="Exact configuration ID.")],
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm the change.")] = False,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Select the default configuration for its app using a session."""
+    if not yes:
+        fail(ConfigurationError("Selecting a default config requires --yes."), output)
+    run_with_client(
+        lambda client: client.configs.set_default(config_id=config_id),
+        output,
+        client_type=Client,
+        session_required_message="Selecting a default config requires DICEHUB_SESSION_COOKIE.",
+    )
+    if output is OutputFormat.JSON:
+        _write_success({"config_id": config_id})
+    else:
+        typer.echo(f"Selected default config {terminal_safe(config_id)}.")
 
 
 @config_app.command("update")
@@ -237,6 +174,31 @@ def delete_config(
         _write_success({"config_id": config_id})
     else:
         typer.echo(f"Deleted config {terminal_safe(config_id)}.")
+
+
+@config_app.command("import-geometry")
+def import_geometry(
+    config_id: Annotated[str, typer.Option("--config-id", help="Exact config ID.")],
+    filename: Annotated[str, typer.Option("--filename", help="Uploaded STL basename.")],
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Confirm starting runs that can incur charges.")
+    ] = False,
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Start conversion and optional domain setup for an uploaded STL."""
+
+    if not yes:
+        fail(ConfigurationError("Geometry import can start runs and requires --yes."), output)
+    runs = _run(
+        lambda client: client.configs.import_geometry(config_id=config_id, filename=filename),
+        output,
+    )
+    if output is OutputFormat.JSON:
+        _write_success(_config_data(runs))
+    else:
+        for run in (runs.conversion_run, runs.setup_run):
+            if run is not None:
+                typer.echo(f"{terminal_safe(run.run_id)}\t{run.state.value}")
 
 
 @content_app.command("list")
@@ -323,10 +285,33 @@ def set_config_text(
         client.configs.set_text(
             config_id=config_id,
             path=path,
-            content=_read_utf8(source),
+            content=read_utf8(source),
         )
 
     _run(action, output)
+    if output is OutputFormat.JSON:
+        _write_success({"config_id": config_id, "path": path, "updated": True})
+    else:
+        typer.echo(terminal_safe(path))
+
+
+@content_app.command("set-values")
+def set_config_values(
+    config_id: Annotated[str, typer.Option("--config-id", help="Exact config ID.")],
+    path: Annotated[str, typer.Option("--path", help="Existing .yaml resource in config texts.")],
+    source: Annotated[
+        str, typer.Option("--file", help="UTF-8 JSON update array, up to 2 MiB. Use - for stdin.")
+    ],
+    output: Annotated[OutputFormat, _OUTPUT_OPTION] = OutputFormat.JSON,
+) -> None:
+    """Update exact YAML paths in one request. Each entry has path and value fields."""
+
+    _run(
+        lambda client: client.configs.set_values(
+            config_id=config_id, path=path, updates=read_updates(source)
+        ),
+        output,
+    )
     if output is OutputFormat.JSON:
         _write_success({"config_id": config_id, "path": path, "updated": True})
     else:
@@ -375,7 +360,7 @@ def upload_config_file(
     """Upload or replace one configuration file."""
 
     count = _run(
-        lambda client: _upload_file(client, config_id, path, source),
+        lambda client: upload_file(client, config_id, path, source),
         output,
     )
     if output is OutputFormat.JSON:
@@ -398,7 +383,7 @@ def download_config_file(
     """Download one configuration file to an explicit local path."""
 
     count = _run(
-        lambda client: _download_file(
+        lambda client: download_file(
             client,
             config_id,
             path,

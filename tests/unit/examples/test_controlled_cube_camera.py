@@ -46,19 +46,6 @@ SCENE_SETTINGS_YAML = """sceneSettings:
 """
 
 
-def test_camera_rotation_changes_only_the_config_roll_scalar() -> None:
-    rotated = rotate_config_camera(SCENE_SETTINGS_YAML)
-
-    assert rotated == SCENE_SETTINGS_YAML.replace(
-        "roll: 1.76151579 # degrees",
-        "roll: 15.0 # degrees",
-        1,
-    )
-    assert config_camera_roll(rotated) == CONFIG_CAMERA_ROLL_DEGREES
-    assert "  result:\n" in rotated
-    assert "      roll: 0\n" in rotated
-
-
 def test_camera_rotation_preserves_crlf_and_comments() -> None:
     original = SCENE_SETTINGS_YAML.replace("\n", "\r\n")
 
@@ -143,6 +130,9 @@ def test_workflow_reads_modifies_writes_once_and_verifies_exact_path() -> None:
         ("set", "403", SCENE_SETTINGS_PATH),
         ("get", "403", SCENE_SETTINGS_PATH),
     ]
+    assert configs.content == SCENE_SETTINGS_YAML.replace(
+        "roll: 1.76151579 # degrees", "roll: 15.0 # degrees", 1
+    )
     assert config_camera_roll(configs.content) == CONFIG_CAMERA_ROLL_DEGREES
 
 

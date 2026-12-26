@@ -125,6 +125,7 @@ def test_unknown_start_is_sent_once_and_redacted() -> None:
             client.studies.start(config_id="42", machine_type_id="LOCAL", stages=["meshing"])
     assert len(calls) == 1 and err.value.__context__ is None
     assert "server-body" not in str(err.value.as_dict())
+    assert "List the studies" in str(err.value)
 
 
 def test_no_automatic_study_submission() -> None:
@@ -138,7 +139,7 @@ def test_no_automatic_study_submission() -> None:
             client.runs.start(config_id="42", machine_type_id="LOCAL")
 
 
-def test_no_invalid_requests_or_rest_fallback() -> None:
+def test_no_invalid_requests() -> None:
     def unexpected(_: httpx.Request) -> httpx.Response:
         pytest.fail("No network request expected")
 
@@ -156,9 +157,26 @@ def test_no_invalid_requests_or_rest_fallback() -> None:
             )
         with pytest.raises(dh.ConfigurationError):
             client.studies.list(config_id="42", limit=51)
-    with dh.Client(api_key=uuid4().hex, transport=transport, api_protocol="rest_v2") as client:
-        with pytest.raises(dh.ConfigurationError):
-            client.studies.stop(config_id="42", study_id=STUDY)
+
+
+def test_studies_use_graphql_with_rest_reads() -> None:
+    operations = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        operation = json.loads(request.content)["operationName"]
+        operations.append((request.method, operation))
+        if operation == "ListStudies":
+            return reply("listStudies", studies=[record()], hasMore=False)
+        if operation == "GetStudy":
+            return reply("getStudy", study=record())
+        return reply("stopStudy")
+
+    transport = httpx.MockTransport(handler)
+    with dh.Client(api_key=uuid4().hex, transport=transport, read_api="rest_v1") as client:
+        assert client.studies.list(config_id="42").studies[0].study_id == STUDY
+        client.studies.get(config_id="42", study_id=STUDY)
+        client.studies.stop(config_id="42", study_id=STUDY)
+    assert operations == [("POST", "ListStudies"), ("POST", "GetStudy"), ("POST", "StopStudy")]
 
 
 def test_wait_uses_deadline_and_failure_state(monkeypatch: pytest.MonkeyPatch) -> None:

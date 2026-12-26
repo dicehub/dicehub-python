@@ -1,17 +1,14 @@
 from __future__ import annotations
 
 from types import TracebackType
+from typing import Literal
 
 import httpx
 
-from dicehub._core.async_graphql import AsyncGraphQLTransport
+from dicehub._core.async_graphql import AsyncGraphQLExecutor, AsyncGraphQLTransport
 from dicehub._core.defaults import DEFAULT_BASE_URL
-from dicehub._core.rest_v2 import (
-    ApiProtocol,
-    ProjectReads,
-    validate_api_protocol,
-    validate_project_reads,
-)
+from dicehub._core.rest_v1 import AsyncRestReadExecutor, ReadApi, validate_read_options
+from dicehub._rest_reads import REST_READS
 from dicehub.api_keys.async_service import AsyncApiKeysService
 from dicehub.apps.async_service import AsyncAppsService
 from dicehub.auth.async_service import AsyncAuthService
@@ -37,13 +34,13 @@ class AsyncClient:
         base_url: str = DEFAULT_BASE_URL,
         api_key: str | None = None,
         session_cookie: str | None = None,
-        project_reads: ProjectReads = "graphql",
-        api_protocol: ApiProtocol = "graphql",
+        read_api: ReadApi = "graphql",
+        api_protocol: Literal["graphql"] = "graphql",
+        project_reads: Literal["graphql"] = "graphql",
         timeout: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        validate_project_reads(project_reads)
-        validate_api_protocol(api_protocol)
+        validate_read_options(read_api, api_protocol, project_reads)
         self._graphql = AsyncGraphQLTransport(
             base_url=base_url,
             api_key=api_key,
@@ -54,50 +51,22 @@ class AsyncClient:
         expected_identity_mode = (
             IdentityMode.API_KEY if api_key is not None else IdentityMode.SESSION
         )
-        self.auth = AsyncAuthService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            expected_identity_mode=expected_identity_mode,
-        )
-        self.api_keys = AsyncApiKeysService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.apps = AsyncAppsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.configs = AsyncConfigsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.groups = AsyncGroupsService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.projects = AsyncProjectsService(
-            self._graphql,
-            rest_api=self._graphql if api_protocol == "rest_v2" else None,
-            rest=self._graphql if project_reads == "rest_v2" or api_protocol == "rest_v2" else None,
-            identity_mode=expected_identity_mode,
-        )
-        self.resources = AsyncResourcesService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.runs = AsyncRunsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.storage = AsyncStorageService(self._graphql)
-        self.studies = AsyncStudiesService(self._graphql, enabled=api_protocol == "graphql")
-        self.teams = AsyncTeamsService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.templates = AsyncTemplatesService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
-        self.users = AsyncUsersService(
-            self._graphql, rest_api=self._graphql if api_protocol == "rest_v2" else None
-        )
+        executor: AsyncGraphQLExecutor = self._graphql
+        if read_api == "rest_v1":
+            executor = AsyncRestReadExecutor(self._graphql, REST_READS)
+        self.auth = AsyncAuthService(executor, expected_identity_mode=expected_identity_mode)
+        self.api_keys = AsyncApiKeysService(executor, identity_mode=expected_identity_mode)
+        self.apps = AsyncAppsService(executor)
+        self.configs = AsyncConfigsService(executor, identity_mode=expected_identity_mode)
+        self.groups = AsyncGroupsService(executor, identity_mode=expected_identity_mode)
+        self.projects = AsyncProjectsService(executor, identity_mode=expected_identity_mode)
+        self.resources = AsyncResourcesService(executor)
+        self.runs = AsyncRunsService(executor)
+        self.storage = AsyncStorageService(executor)
+        self.studies = AsyncStudiesService(executor)
+        self.teams = AsyncTeamsService(executor)
+        self.templates = AsyncTemplatesService(executor)
+        self.users = AsyncUsersService(executor)
 
     async def aclose(self) -> None:
         await self._graphql.aclose()

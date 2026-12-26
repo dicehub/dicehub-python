@@ -82,13 +82,15 @@ def _command_path(ctx: Context) -> str:
     return " ".join(("dicehub", *reversed(names)))
 
 
+_PLURALS = {"files": "file", "resources": "resource", "studies": "study"}
+
+
 def command_name(group: TyperGroup, word: str) -> str:
     """Resolve aliases only where the corresponding command exists."""
     if word == "ls" and "list" in group.commands:
         return "list"
-    if word == "studies" and "study" in group.commands:
-        return "study"
-    return word
+    singular = _PLURALS.get(word, word)
+    return singular if singular in group.commands else word
 
 
 def usage_output(command: Command, args: Sequence[str]) -> OutputFormat:

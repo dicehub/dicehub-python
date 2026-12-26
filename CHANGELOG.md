@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Add `client.studies` to both clients and the CLI commands `study start`, `list`, `get`, `status`,
+  `wait`, and `stop`. A study runs several stages of a numbered configuration.
+- Raise `StudyRequiredError` when `runs.start()` gets a configuration that requires a study. It is a
+  subclass of `APIError` and has the code `STUDY_REQUIRED`.
+- Add `users.search_membership_candidates()` to both clients. It returns the IDs and usernames of up
+  to ten users who are eligible for membership in a group, project, or app.
+- Add the CLI commands `user search`, `user resolve`, and `team get-by-route`, and the `--name` option
+  for `group roles`, `project roles`, and `app roles`.
+- Add `configs.set_default()` to both clients and the CLI command `config set-default`. They select
+  the default configuration of an app and require a session.
+- Add the CLI commands `file list` and `file download` for the result files of a run.
+- Add the CLI commands `resource get-by-key`, `get-text`, `create-text`, and `set-text`, and the
+  aliases `files` and `resources`.
+- Add the CLI commands `config content set-values` and `config import-geometry`.
+- Fix storage downloads of CSV, PDF, PNG, JPEG, GIF, WebP, and AVIF files. They raised
+  `ProtocolError` because of the content type.
+- Add `read_api="rest_v1"` to both clients. It sends the read operations to the REST v1 API and keeps
+  the same methods, models, and permissions. GraphQL stays the default. The server must provide the
+  REST v1 read routes. See `docs/rest-reads.md` for the differences from GraphQL reads.
+- **Breaking:** remove the experimental `api_protocol="rest_v2"` and `project_reads="rest_v2"`
+  options, because dicehub did not release the `/api/v2` API. Both clients raise `ConfigurationError`
+  for these values. Use `read_api="rest_v1"` for reads; changes go through GraphQL.
+
+## 0.11.1 - 2026-12-14
+
+- Reduce test setup time by sharing CLI command registration and reusing mock clients for
+  field validation. Each invalid field still has a separate failure report.
+- Strengthen checks for credential leaks, command registration and validation limits.
+  The SDK and CLI behavior is unchanged from 0.11.0.
+
 ## 0.11.0 - 2026-11-15
 
 - Make CLI usage errors short, omit input values, and support JSON with code `USAGE_ERROR`.

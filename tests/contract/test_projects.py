@@ -7,7 +7,6 @@ import pytest
 
 from dicehub import (
     APIError,
-    Client,
     ConfigurationError,
     Project,
     ProjectDetail,
@@ -17,26 +16,12 @@ from dicehub import (
     ProtocolError,
     SortOrder,
 )
+from tests.contract._graphql import api_key_client as _client
+from tests.contract._graphql import session_client as _session_client
+from tests.contract._graphql import status as _status
 
-
-def _client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        api_key="test-api-key",
-        transport=handler,
-    )
-
-
-def _session_client(handler: httpx.MockTransport) -> Client:
-    return Client(
-        base_url="https://dicehub.test",
-        session_cookie="test-session-secret",
-        transport=handler,
-    )
-
-
-def _status(*, succeeded: bool = True, error: str | None = None) -> dict[str, object]:
-    return {"succeeded": succeeded, "error": error}
+# Keep both route fields longer than the old UI limit in the normal list response.
+_LONG_ROUTE = "/" + "a" * 2048
 
 
 def _response(
@@ -61,8 +46,8 @@ def _response(
                 "projectId": "92",
                 "groupId": "42",
                 "name": "Hull",
-                "displayRoute": "ros / Hull",
-                "route": "/ros/hull",
+                "displayRoute": _LONG_ROUTE,
+                "route": _LONG_ROUTE,
                 "visibility": "PUBLIC",
             },
         ]
@@ -153,8 +138,8 @@ def test_list_uses_fixed_operation_and_returns_typed_page() -> None:
                 project_id="92",
                 group_id="42",
                 name="Hull",
-                display_route="ros / Hull",
-                route="/ros/hull",
+                display_route=_LONG_ROUTE,
+                route=_LONG_ROUTE,
                 visibility=ProjectVisibility.PUBLIC,
             ),
         ),
@@ -162,35 +147,6 @@ def test_list_uses_fixed_operation_and_returns_typed_page() -> None:
         count=2,
         cursor="cursor-value",
     )
-
-
-def test_list_accepts_routes_longer_than_legacy_ui_assumptions() -> None:
-    route = "/" + "a" * 2048
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
-            200,
-            json=_response(
-                info={"offset": 0.0, "count": 1.0, "cursor": "cursor"},
-                projects=[
-                    {
-                        "projectId": "91",
-                        "groupId": "42",
-                        "name": "Airfoil",
-                        "displayRoute": route,
-                        "route": route,
-                        "visibility": "PRIVATE",
-                    }
-                ],
-            ),
-            request=request,
-        )
-    )
-
-    with _client(transport) as client:
-        page = client.projects.list()
-
-    assert page.projects[0].route == route
-    assert page.projects[0].display_route == route
 
 
 def test_list_maps_status_failure_without_server_details() -> None:

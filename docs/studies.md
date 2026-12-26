@@ -9,8 +9,8 @@ read_when:
 # Studies
 
 Use `client.studies` with a numbered configuration on a server that has the study GraphQL API.
-The same methods are available on `AsyncClient` with `await`. The experimental REST v2 mode
-rejects study operations before sending a request. Single-configuration apps use [runs](runs.md).
+The same methods are available on `AsyncClient` with `await`. Study operations always use GraphQL,
+also with `read_api="rest_v1"`. Single-configuration apps use [runs](runs.md).
 
 ## Inspect a study
 
@@ -50,7 +50,7 @@ result = client.studies.wait(
 
 Use one to four distinct stages in order. Other stage names are `meshing-solving`,
 `generate-planes` and `post-processing`. The optional `configuration` selects layout `"1"` or
-`"2"`. As in dh 0.1.11, `wind_directions` accepts up to 72 distinct whole degrees from 0 to 359.
+`"2"`. `wind_directions` accepts up to 72 distinct whole degrees from 0 to 359.
 Pass `source_study_id` to reuse a study when the template supports it.
 
 `wait()` checks the status every 1 to 60 seconds for up to 24 hours. It returns a finished or
